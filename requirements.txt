@@ -1,0 +1,4 @@
+numpy>=1.26
+qiskit>=1.2
+qiskit-ionq>=0.5
+matplotlib>=3.8

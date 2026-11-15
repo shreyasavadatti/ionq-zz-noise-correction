@@ -1,0 +1,11 @@
+{
+ "backend": "simulator",
+ "noise": "forte-1",
+ "shots": 500,
+ "date": "2026-11-15",
+ "note": "Rates printed by zzchar.py collect for the IonQ cloud simulator run; job IDs in results/ionq_simulator_zzchar.md",
+ "channels": {
+  "0.2": {"theta": 0.2, "ref": 0.2, "p_d": 0.01196, "p_z": 0.00047, "p_zz": 0.00118, "shift": -0.00087, "delta": -0.0043, "p_read": 0.0},
+  "0.1": {"theta": 0.1, "ref": 0.1, "p_d": 0.01239, "p_z": -0.00033, "p_zz": 0.00045, "shift": 0.00037, "delta": 0.0037, "p_read": 0.0}
+ }
+}

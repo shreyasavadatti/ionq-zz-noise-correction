@@ -1,0 +1,22 @@
+Characterization: 3 families, 500 shots, k = [0, 1, 2, 4, 8, 16, 32, 64]
+   circuits per angle: 32   (XI and YI share a prep, counted separately)
+  theta=0.250  learned: shift=+0.01289 (true +0.01250)  p_zz=0.00311 (0.00400)  p_z=0.00250 (0.00200)  p_d=0.00283 (0.00300)  p_read=0.0052 (0.006)
+  theta=0.100  learned: shift=+0.00485 (true +0.00500)  p_zz=0.00191 (0.00160)  p_z=0.00083 (0.00080)  p_d=0.00104 (0.00120)  p_read=0.0065 (0.006)
+
+TFIM: n=5 layers=5 ZZ gates=20  (seed 0: H_eff has 119 Pauli terms above 0.1% of ||H||)
+   method                   median|bias|      worst   vs raw
+   raw                          0.0845     0.1369     1.0x
+   readout-mit                  0.0581     0.0940     1.5x
+   ZNE(1,3)+RO                  0.0478     0.1503     1.8x
+   corrected (learned)          0.0056     0.0251    15.0x
+   corrected (true rates)       0.0064     0.0304    13.2x
+   corrected beats ZNE in 6/8 seeds; beats readout-only in 8/8
+
+XXZ: n=5 layers=5 ZZ gates=20  (seed 0: H_eff has 206 Pauli terms above 0.1% of ||H||)
+   method                   median|bias|      worst   vs raw
+   raw                          0.0901     0.1308     1.0x
+   readout-mit                  0.0631     0.1158     1.4x
+   ZNE(1,3)+RO                  0.0317     0.0887     2.8x
+   corrected (learned)          0.0106     0.0276     8.5x
+   corrected (true rates)       0.0104     0.0264     8.7x
+   corrected beats ZNE in 6/8 seeds; beats readout-only in 8/8
