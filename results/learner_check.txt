@@ -1,14 +1,9 @@
-thetas=(0.1,) ks=[0, 2, 8, 32, 64]: 20 circuits
-   theta=0.1   p_d: true +0.00120   learned +0.00117 +/- 0.00027
-   theta=0.1   p_z: true +0.00080   learned +0.00081 +/- 0.00017
-   theta=0.1  p_zz: true +0.00160   learned +0.00157 +/- 0.00044
-   theta=0.1 shift: true +0.00100   learned +0.00099 +/- 0.00020
-thetas=(0.1, 0.2) ks=[0, 4, 16, 64]: 32 circuits
-   theta=0.1   p_d: true +0.00120   learned +0.00122 +/- 0.00036
-   theta=0.1   p_z: true +0.00080   learned +0.00080 +/- 0.00018
-   theta=0.1  p_zz: true +0.00160   learned +0.00159 +/- 0.00053
-   theta=0.1 shift: true +0.00100   learned +0.00099 +/- 0.00019
-   theta=0.2   p_d: true +0.00240   learned +0.00244 +/- 0.00039
-   theta=0.2   p_z: true +0.00160   learned +0.00159 +/- 0.00027
-   theta=0.2  p_zz: true +0.00320   learned +0.00308 +/- 0.00080
-   theta=0.2 shift: true +0.00200   learned +0.00198 +/- 0.00022
+thetas=(0.1, 0.2) ks=[0, 16, 64]: 20 circuits (k = 0 shared)
+   theta=0.1   p_d: true +0.00120   learned +0.00110 +/- 0.00035
+   theta=0.1   p_z: true +0.00080   learned +0.00084 +/- 0.00019
+   theta=0.1  p_zz: true +0.00160   learned +0.00170 +/- 0.00039
+   theta=0.1 shift: true +0.00100   learned +0.00100 +/- 0.00021
+   theta=0.2   p_d: true +0.00240   learned +0.00236 +/- 0.00048
+   theta=0.2   p_z: true +0.00160   learned +0.00158 +/- 0.00026
+   theta=0.2  p_zz: true +0.00320   learned +0.00312 +/- 0.00065
+   theta=0.2 shift: true +0.00200   learned +0.00201 +/- 0.00026

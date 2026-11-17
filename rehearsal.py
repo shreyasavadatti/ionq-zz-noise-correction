@@ -236,6 +236,22 @@ def basis_ops(basis):
     return ops
 
 
+# IonQ billing with debiasing off: the larger of a fixed per-circuit minimum (confirmed by
+# IonQ, November 2026) and a per-gate-shot charge (estimated rates; check the total with
+# IonQ's resource estimator before submitting).
+MIN_CIRCUIT = 25.79
+RATE_1Q, RATE_2Q = 0.000220, 0.000975
+
+
+def circuit_cost(nat, shots):
+    n1 = sum(1 for g in nat if g[0] != 'zz') + N        # + basis rotations
+    n2 = sum(1 for g in nat if g[0] == 'zz')
+    return max(MIN_CIRCUIT, (RATE_1Q * n1 + RATE_2Q * n2) * shots)
+
+
+POSITIVE_ZZ = True   # IonQ has not confirmed that Forte accepts negative ZZ angles
+
+
 def to_native(ops, n=N, fold=1):
     """Push all rz into a phase frame (virtual on IonQ); emit GPI, GPI2, ZZ in turns.
     fold=3 replaces each ZZ(t) by ZZ(t) ZZ(-t) ZZ(t) for zero-noise extrapolation.
@@ -258,7 +274,12 @@ def to_native(ops, n=N, fold=1):
             if abs(t) > 1e-12:
                 reps = [t] if fold == 1 else [t, -t, t]
                 for tt in reps:
-                    nat.append(('zz', qs, tt))
+                    if tt < 0 and POSITIVE_ZZ:
+                        # ZZ(-t) = X_a ZZ(t) X_a; X_a is a GPI in the current frame
+                        x = ('gpi', [qs[0]], (-frame[qs[0]] / (2 * np.pi)) % 1.0)
+                        nat += [x, ('zz', qs, -tt), x]
+                    else:
+                        nat.append(('zz', qs, tt))
         else:
             raise ValueError(f"unexpected gate {nm}")
     return nat, frame
@@ -716,7 +737,8 @@ def mode_plan(args):
           f"+ 2 readout calibration = {len(mc)} circuits")
     if B['Hz_sp'] is not None:
         print(f"ZZ-frame H_eff: {len(B['Hz_full'])} Pauli terms, {len(B['Hz_sp'])} kept")
-    print(f"At a ~$12.42 per-circuit minimum (500 shots, debiasing off): ~${12.42 * len(mc):,.0f}\n")
+    print(f"At 500 shots per circuit, debiasing off: ~${sum(circuit_cost(c[3], 500) for c in mc):,.0f} "
+          f"(minimum ${MIN_CIRCUIT} per circuit)\n")
 
     # predictions under both models
     E0 = tr(B['Hq'], B['r0'])
@@ -768,12 +790,13 @@ def mode_plan(args):
         nH = len(B['h_groups']); alloc_f = {g: alloc[g] for g in B['h_groups']}   # folded copies of H's bases
         se_c = np.sqrt(sum(V[g] / alloc[g] for g in V))
         se_r = np.sqrt(sum(VH[g] / alloc[g] for g in VH))
-        cost = (sum(max(12.42, 0.000220 * n1 * sh + 0.000975 * n2 * sh) for sh in alloc.values())
-                + sum(max(12.42, 0.000220 * n1 * sh + 0.000975 * 3 * n2 * sh) for sh in alloc_f.values())
-                + 2 * 12.42)
+        mcs = {(c[1], c[2]): c[3] for c in measurement_circuits(B)}
+        cost = (sum(circuit_cost(mcs[(1, g)], sh) for g, sh in alloc.items())
+                + sum(circuit_cost(mcs[(3, g)], sh) for g, sh in alloc_f.items())
+                + 2 * MIN_CIRCUIT)
         print(f"  {lab}")
         print(f"     total shots {sum(alloc.values()):7d}   SE corrected {se_c:.4f}   SE raw {se_r:.4f}"
-              f"   cost ~${cost:,.0f} (per-circuit minimum $12.42 or $0.000220/1q-gate-shot + $0.000975/2q-gate-shot)")
+              f"   cost ~${cost:,.0f} (minimum ${MIN_CIRCUIT} per circuit; check with IonQ's resource estimator)")
 
 
 def grouped_var_by_group(sp, groups, rho_q):
@@ -800,7 +823,7 @@ def mode_dryrun(args):
     B = build(L=args.layers, keep=args.keep, verbose=False, keep_zz=args.keep_zz, only_zz=args.only_zz)
     rng = np.random.default_rng(args.seed)
     counts1, counts3 = {}, {}
-    alloc = allocation(B, args.total, B['rho']) if args.total else None
+    alloc = allocation(B, args.total, B['rho_zz'] if B['rho_zz'] is not None else B['rho']) if args.total else None
     counts0 = {}
     pr = args.readout
     for tag, fold, gi, nat in measurement_circuits(B, zne=not args.no_zne):
@@ -828,13 +851,15 @@ def mode_dryrun(args):
     src = "learned ZZ-frame model" if B['rho_zz'] is not None else "derived-channel model"
     report(B, counts1, counts3, counts0, label=f"dry run, sampled from the {src}, readout {pr}")
     if B['rho_zz'] is not None:
-        print(f"\n  exact under that model:  <H> noisy {tr(B['Hq'], B['rho_zz']):+.5f}   "
+        print(f"\n  Exact values under that model, which the readout-mitigated estimates should match "
+              f"within ~2 SE:\n    <H> noisy {tr(B['Hq'], B['rho_zz']):+.5f}   "
+              f"<H> fold-3 {tr(B['Hq'], B['rho3_zz']):+.5f}   "
               f"<H_eff ZZ-frame> {tr(B['Hz_sp'].to_matrix(), B['rho_zz']):+.5f}")
     else:
         print("\n  Exact values the estimates should match within ~2 SE:")
-    print(f"    <H> noisy {tr(B['Hq'], B['rho']):+.5f}   <H_eff derived> "
-          f"{tr(B['He_sp'].to_matrix(), B['rho']):+.5f}   <H_eff depol> "
-          f"{tr(B['Hd_sp'].to_matrix(), B['rho']):+.5f}   <H> fold-3 {tr(B['Hq'], B['rho3']):+.5f}")
+        print(f"    <H> noisy {tr(B['Hq'], B['rho']):+.5f}   <H_eff derived> "
+              f"{tr(B['He_sp'].to_matrix(), B['rho']):+.5f}   <H_eff depol> "
+              f"{tr(B['Hd_sp'].to_matrix(), B['rho']):+.5f}   <H> fold-3 {tr(B['Hq'], B['rho3']):+.5f}")
 
 
 def report(B, counts1, counts3, counts0, label):
@@ -883,11 +908,14 @@ def mode_submit(args):
     provider = IonQProvider()
     backend = provider.get_backend(args.backend, gateset="native")
     mc = measurement_circuits(B, zne=not args.no_zne)
+    alloc = allocation(B, args.total, B['rho_zz'] if B['rho_zz'] is not None else B['rho']) if args.total else None
     if args.backend == "simulator":
         backend.set_options(noise_model=args.noise)
     else:
-        print(f"Note: {args.backend} is real hardware. {len(mc)} circuits, roughly "
-              f"${12.42 * len(mc):,.0f} at the per-circuit minimum.")
+        sh = (lambda gi: alloc[gi] if (alloc and gi >= 0) else args.shots)
+        est = sum(circuit_cost(c[3], sh(c[2])) for c in mc)
+        print(f"Note: {args.backend} is real hardware. {len(mc)} circuits, estimated ${est:,.0f} "
+              f"(minimum ${MIN_CIRCUIT} per circuit).")
         if input("type yes to continue: ").strip() != "yes":
             sys.exit("aborted")
         print("debiasing: OFF (ErrorMitigation.NO_DEBIASING)")
@@ -897,7 +925,6 @@ def mode_submit(args):
                 r1=R1Q, r2=R2Q, channel=ZZCH, backend=args.backend,
                 noise=args.noise, shots=args.shots, total=args.total,
                 groups=B['groups'], h_groups=[int(g) for g in B['h_groups']], jobs=[])
-    alloc = allocation(B, args.total, B['rho']) if args.total else None
     for tag, fold, gi, nat in mc:
         qc = native_qiskit(nat); qc.name = tag
         shots = alloc[gi] if (alloc and gi >= 0) else args.shots
@@ -955,6 +982,8 @@ if __name__ == "__main__":
                     help="readout flip probability simulated in dryrun mode (collect uses the calibration circuits)")
     ap.add_argument("--keep-zz", default="auto",
                     help="correction terms kept for the ZZ-frame H_eff ('auto' = stable-5%% rule)")
+    ap.add_argument("--allow-negative-zz", action="store_true",
+                    help="send ZZ(-t) directly instead of as GPI(0) ZZ(t) GPI(0)")
     ap.add_argument("--only-zz", action="store_true",
                     help="measurement bases for H and the ZZ-frame H_eff only (cheapest hardware plan)")
     ap.add_argument("--channel", default=None,
@@ -984,6 +1013,8 @@ if __name__ == "__main__":
               f"r2 = {globals()['R2Q']:.6f}")
     if a.keep != 'auto':
         a.keep = None if a.keep == 'none' else int(a.keep)
+    if a.allow_negative_zz:
+        POSITIVE_ZZ = False
     if a.keep_zz != 'auto':
         a.keep_zz = None if a.keep_zz == 'none' else int(a.keep_zz)
     if a.channel is None and os.path.exists("zz_channel.json") and a.mode != "collect":

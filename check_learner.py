@@ -18,8 +18,8 @@ def fake_rows(thetas, ks, rng, pr=0.006, shots=500):
                 m,se=zzchar.expectation({format(i,'02b')[::-1]:int(v) for i,v in enumerate(c) if v},fam)
                 rows.append(dict(fam=fam,theta=th,k=k,val=m,se=se))
     return rows
-for thetas, ks in [((0.1,), [0,2,8,32,64]), ((0.1,0.2), [0,4,16,64])]:
-    print(f"thetas={thetas} ks={ks}: {len(thetas)*4*len(ks)} circuits")
+for thetas, ks in [((0.1, 0.2), [0, 16, 64])]:
+    print(f"thetas={thetas} ks={ks}: {4*len(thetas)*(len(ks)-1) + 4} circuits (k = 0 shared)")
     for th in thetas:
         est=[zzchar.learn(fake_rows((th,),ks,np.random.default_rng(s)),th) for s in range(40)]
         r=true.rates(th)

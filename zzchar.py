@@ -30,7 +30,18 @@ import sys
 import numpy as np
 
 THETAS = [0.1, 0.2]
-KS = [0, 4, 16, 64]
+
+# IonQ billing with debiasing off: each circuit costs the larger of a fixed minimum and a
+# per-gate-shot charge. The minimum was confirmed by IonQ in November 2026; the per-gate
+# rates are estimates, so check the total with IonQ's resource estimator before submitting.
+MIN_CIRCUIT = 25.79
+RATE_1Q, RATE_2Q = 0.000220, 0.000975
+
+
+def circuit_cost(n1, n2, shots):
+    return max(MIN_CIRCUIT, (RATE_1Q * n1 + RATE_2Q * n2) * shots)
+KS = [0, 16, 64]
+SHOTS = 500
 FAMILIES = ["ZZ", "XX", "XI", "YI"]
 
 I2 = np.eye(2, dtype=complex)
@@ -123,6 +134,16 @@ def all_circuits():
                 yield fam, t, k
 
 
+def unique_circuits():
+    """Circuits to run. With k = 0 the circuit does not depend on theta, so it is run once
+    and its result is shared by every angle. Returns [(fam, theta, k, [thetas sharing it])]."""
+    seen = {}
+    for fam, t, k in all_circuits():
+        key = (fam, None if k == 0 else t, k)
+        seen.setdefault(key, (fam, t, k, []))[3].append(t)
+    return list(seen.values())
+
+
 def plan():
     print("Three circuit families, two ions each\n")
     print(f"  {'circuit':>16} {'1q':>3} {'2q':>4} {'ideal':>8}  check")
@@ -133,11 +154,17 @@ def plan():
         n1 = sum(1 for x in g if x[0] == "gpi2"); n2 = k
         n1t += n1; n2t += n2; n += 1
         print(f"  {nm:>16} {n1:>3} {n2:>4} {e:>8.4f}  {'ok' if d < 1e-12 else 'MISMATCH'}")
-    print(f"\n  {n} circuits; ideal values reproduced to {worst:.1e} "
+    print(f"\n  {n} circuit settings; ideal values reproduced to {worst:.1e} "
           f"({'PASS' if worst < 1e-12 else 'FAIL'})")
-    print(f"  total gates: {n1t} single-qubit, {n2t} ZZ")
-    print(f"  at a ~$12.42 per-circuit minimum (500 shots, debiasing off): ~${12.42 * n:,.0f}")
-    print("  enter the per-circuit counts at ionq.com/programs/research-credits/resource-estimator")
+    U = unique_circuits()
+    cost = 0.0
+    for fam, t, k, _ in U:
+        _, g = circuit(fam, t, k)
+        cost += circuit_cost(sum(1 for x in g if x[0] == "gpi2"), k, SHOTS)
+    print(f"  {len(U)} circuits to run (the k = 0 circuits are shared between angles)")
+    print(f"  estimated cost at {SHOTS} shots, debiasing off: ${cost:,.0f} "
+          f"(minimum ${MIN_CIRCUIT} per circuit)")
+    print("  check this against IonQ's resource estimator before submitting to hardware")
 
 
 def submit(args):
@@ -145,26 +172,32 @@ def submit(args):
     if not os.environ.get("IONQ_API_KEY"):
         sys.exit("Set IONQ_API_KEY first.")
     backend = IonQProvider().get_backend(args.backend, gateset="native")
-    circs = list(all_circuits())
+    circs = unique_circuits()
     if args.backend == "simulator":
         backend.set_options(noise_model=args.noise)
     else:
+        cost = sum(circuit_cost(sum(1 for x in circuit(f, t, k)[1] if x[0] == "gpi2"), k, args.shots)
+                   for f, t, k, _ in circs)
         print(f"Note: {args.backend} is real hardware and will use credits.")
-        print(f"{len(circs)} circuits at the per-circuit minimum: roughly ${12.42 * len(circs):,.0f}")
+        print(f"{len(circs)} circuits, estimated ${cost:,.0f} at {args.shots} shots "
+              f"(minimum ${MIN_CIRCUIT} per circuit)")
         if input("type yes to continue: ").strip() != "yes":
             sys.exit("aborted")
         print("debiasing: OFF (ErrorMitigation.NO_DEBIASING)")
     out = dict(backend=args.backend, noise=args.noise, shots=args.shots, jobs=[])
-    for fam, t, k in circs:
+    for fam, t, k, shared in circs:
         nm, g = circuit(fam, t, k)
+        if k == 0:
+            nm = f"{fam}_k0"
         qc = to_qiskit(g); qc.name = nm
         kw = {} if args.backend == "simulator" else dict(
             error_mitigation=ErrorMitigation.NO_DEBIASING)
         job = backend.run(qc, shots=args.shots, **kw)
-        out["jobs"].append(dict(name=nm, fam=fam, theta=t, k=k, job_id=job.job_id()))
+        for th in shared:
+            out["jobs"].append(dict(name=nm, fam=fam, theta=th, k=k, job_id=job.job_id()))
         print(f"  {nm:<18} {job.job_id()}")
         json.dump(out, open(args.out, "w"), indent=1)
-    print(f"\n{len(out['jobs'])} jobs written to {args.out}")
+    print(f"\n{len(circs)} jobs submitted; their IDs are in {args.out}")
 
 
 def collect(args):
@@ -172,8 +205,11 @@ def collect(args):
     J = json.load(open(args.out))
     backend = IonQProvider().get_backend(J["backend"], gateset="native")
     rows = []
+    cache = {}
     for j in J["jobs"]:
-        m, se = expectation(backend.retrieve_job(j["job_id"]).get_counts(), j["fam"])
+        if j["job_id"] not in cache:
+            cache[j["job_id"]] = backend.retrieve_job(j["job_id"]).get_counts()
+        m, se = expectation(cache[j["job_id"]], j["fam"])
         rows.append(dict(fam=j["fam"], theta=j["theta"], k=j["k"], val=m, se=se))
     json.dump(rows, open("zzchar_results.json", "w"), indent=1)
     report(rows, J)
@@ -275,4 +311,5 @@ if __name__ == "__main__":
         KS = [int(x) for x in a.ks.split(",")]
     if a.families:
         FAMILIES = a.families.split(",")
+    SHOTS = a.shots
     {"plan": plan, "submit": submit, "collect": collect}[a.mode](a) if a.mode != "plan" else plan()

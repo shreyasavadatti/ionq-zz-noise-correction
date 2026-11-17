@@ -29,12 +29,12 @@ circuit, using a small number of additional measurement bases.
 ## Results to date
 
 All of the results below come from local simulation or from IonQ's cloud simulator. Hardware
-runs on IonQ Forte have been prepared and costed, and will begin once the project's spending
-limit is activated.
+runs on IonQ Forte have been prepared and costed within the project's research-credit
+allocation.
 
 The learning procedure recovers the error parameters without bias. Across 40 simulated
-repetitions of the 32-circuit learning experiment, every parameter is recovered to within
-roughly 20 to 30% of its value, and a coherent over-rotation of 1% is resolved at about five
+repetitions of the 20-circuit learning experiment, every parameter is recovered to within
+roughly 15 to 30% of its value, and a coherent over-rotation of 1% is resolved at about five
 standard deviations. These results are recorded in
 [results/learner_check.txt](results/learner_check.txt).
 
@@ -101,8 +101,15 @@ describe the state of the device at the time of the demonstration.
 
 | Experiment | Circuits | Approximate cost |
 |---|---|---|
-| ZZ-gate learning at θ = 0.1 and 0.2 turns | 32 | $400 |
-| 5-qubit demonstration, with the raw bias resolved at five standard errors | 12 | $800 to $1,400 |
+| ZZ-gate learning at θ = 0.1 and 0.2 turns | 20 | about $560 |
+| 5-qubit demonstration, with the raw bias resolved at five standard errors | 12 | about $1,000 to $1,750 |
+
+These costs assume IonQ's minimum charge of $25.79 per circuit with debiasing off, together
+with estimated per-gate rates. Both scripts print their estimate before submitting, and the
+total should be checked against IonQ's resource estimator. Because hardware support for
+negative ZZ angles has not yet been confirmed, each ZZ(−θ) is sent as GPI(0) ZZ(θ) GPI(0) on
+one of the two ions, which is an exact identity; the `--allow-negative-zz` flag turns this
+off.
 
 ## Limitations
 
