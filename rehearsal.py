@@ -204,6 +204,22 @@ def abstract_circuit(th, n=N, L=LAYERS):
     return qc
 
 
+ZZ_ANGLE = None   # turns; if set, every entangling gate uses this angle
+
+
+def fix_zz(th, n=N, L=LAYERS):
+    """Set every entangling angle to ZZ_ANGLE so the circuit only uses the gate angle at
+    which the hardware error model was measured."""
+    if ZZ_ANGLE is None:
+        return th
+    th = np.array(th, dtype=float).copy(); p = 0
+    for _ in range(L):
+        p += 2 * n
+        for _ in range(n - 1):
+            th[p] = 2 * np.pi * ZZ_ANGLE; p += 1
+    return th
+
+
 def prep_basis_circuit(th, L=LAYERS):
     """Abstract circuit lowered to {rz, sx, x, rzz}. Done once so the state-preparation
     gate list is identical in every measurement circuit."""
@@ -518,6 +534,22 @@ def stable_keep(Heff_sp, H_sp, rho_q, tol=0.05):
     return int(bad[-1] + 2) if len(bad) else 1
 
 
+def truncate_energy(H_sp, Heff_sp, rho_q, tol=0.05):
+    """Keep H exactly, and the fewest correction terms whose summed contribution to the
+    predicted energy, c_i <P_i>, is within tol of the full correction's. Terms are ranked by
+    |c_i <P_i>| in the model state. This matters for coherent errors, whose correction is
+    spread over many small Pauli terms that the coefficient ranking orders badly."""
+    d = (Heff_sp - H_sp).simplify(atol=1e-14)
+    ev = np.array([np.real(np.trace(SparsePauliOp(l).to_matrix() @ rho_q))
+                   for l in d.paulis.to_labels()])
+    contrib = d.coeffs.real * ev
+    order = np.argsort(-np.abs(contrib))
+    cum = np.cumsum(contrib[order]); tot = contrib.sum()
+    err = np.abs(cum - tot) / max(abs(tot), 1e-12)
+    k = int(np.argmax(err <= tol)) + 1 if np.any(err <= tol) else len(order)
+    return (H_sp + d[order[:k]]).simplify(atol=1e-14), k
+
+
 def truncate(H_sp, Heff_sp, keep):
     """Keep H exactly and only the `keep` largest terms of the correction Heff - H."""
     if keep is None:
@@ -615,11 +647,21 @@ def build(L=LAYERS, keep='auto', verbose=True, keep_zz='auto', only_zz=False):
     rows = []
     for s in range(10):
         th = np.random.default_rng(SEED_BASE + s).uniform(0, 2 * np.pi, S['npar'])
-        rho = evolve(S, th); r0 = evolve(S, th, noisy=False)
-        rows.append((s, abs(np.real(np.trace(Hb @ (rho - r0)))), th))
+        th = fix_zz(th, L=L)
+        if ZZCH is not None:            # learned hardware model, in the native little-endian frame
+            n_, f_ = to_native(lower_ops(prep_basis_circuit(th, L)))
+            F_ = frame_unitary(f_); U_ = F_ @ native_unitary(n_)
+            r0q = U_[:, :1] @ U_[:, :1].conj().T
+            rzq = F_ @ zz_state(n_, ZZCH) @ F_.conj().T
+            Hq_ = to_q(Hb)
+            rows.append((s, abs(np.real(np.trace(Hq_ @ (rzq - r0q)))), th))
+        else:
+            rho = evolve(S, th); r0 = evolve(S, th, noisy=False)
+            rows.append((s, abs(np.real(np.trace(Hb @ (rho - r0)))), th))
     s_pick, _, th = max(rows, key=lambda r: r[1])
     if verbose:
-        print("Circuit selection (rule fixed in advance: largest raw bias, seeds 0-9)")
+        print("Circuit selection (rule fixed in advance: largest raw bias, seeds 0-9"
+              + (", under the learned hardware model)" if ZZCH is not None else ")"))
         print("  " + "  ".join(f"s{s}:{b:.3f}" for s, b, _ in rows) + f"   -> seed {s_pick}\n")
 
     rho_b = evolve(S, th); r0_b = evolve(S, th, noisy=False); rho3_b = evolve(S, th, k=3)
@@ -644,8 +686,10 @@ def build(L=LAYERS, keep='auto', verbose=True, keep_zz='auto', only_zz=False):
         Hz_full = pauli_op(Hzq)
         Fr = frame_unitary(frame)
         rho_zz = Fr @ zz_state(nat, ZZCH) @ Fr.conj().T
-        kz = stable_keep(Hz_full, H_sp, rho_zz) if keep_zz == 'auto' else keep_zz
-        Hz_sp = truncate(H_sp, Hz_full, kz)
+        if keep_zz == 'auto':
+            Hz_sp, kz = truncate_energy(H_sp, Hz_full, rho_zz)
+        else:
+            Hz_sp = truncate(H_sp, Hz_full, keep_zz)
     if only_zz and Hz_sp is not None:
         groups = make_groups([H_sp, Hz_sp])          # hardware plan: H and the learned correction only
     else:
@@ -921,7 +965,7 @@ def mode_submit(args):
         print("debiasing: OFF (ErrorMitigation.NO_DEBIASING)")
     jobs = dict(layers=args.layers, keep=int(B['keep']), seed=int(B['seed']),
                 keep_zz=(len(B['Hz_sp']) - len(B['H_sp'])) if B['Hz_sp'] is not None else None,
-                only_zz=args.only_zz,
+                only_zz=args.only_zz, zz_angle=ZZ_ANGLE, positive_zz=POSITIVE_ZZ,
                 r1=R1Q, r2=R2Q, channel=ZZCH, backend=args.backend,
                 noise=args.noise, shots=args.shots, total=args.total,
                 groups=B['groups'], h_groups=[int(g) for g in B['h_groups']], jobs=[])
@@ -949,6 +993,8 @@ def mode_collect(args):
         if abs(J['r1'] - 0.0002666666666666667) > 1e-9:
             print(f"using the channel rates recorded at submission: "
                   f"r1 = {J['r1']:.6f}, r2 = {J['r2']:.6f}")
+    globals()['ZZ_ANGLE'] = J.get('zz_angle')
+    globals()['POSITIVE_ZZ'] = J.get('positive_zz', True)
     if J.get('channel'):
         globals()['ZZCH'] = J['channel']
         print("using the ZZ-frame channel recorded at submission")
@@ -982,6 +1028,8 @@ if __name__ == "__main__":
                     help="readout flip probability simulated in dryrun mode (collect uses the calibration circuits)")
     ap.add_argument("--keep-zz", default="auto",
                     help="correction terms kept for the ZZ-frame H_eff ('auto' = stable-5%% rule)")
+    ap.add_argument("--zz-angle", type=float, default=None,
+                    help="use this ZZ angle (turns) for every entangling gate, e.g. 0.1")
     ap.add_argument("--allow-negative-zz", action="store_true",
                     help="send ZZ(-t) directly instead of as GPI(0) ZZ(t) GPI(0)")
     ap.add_argument("--only-zz", action="store_true",
@@ -1015,6 +1063,8 @@ if __name__ == "__main__":
         a.keep = None if a.keep == 'none' else int(a.keep)
     if a.allow_negative_zz:
         POSITIVE_ZZ = False
+    if a.zz_angle is not None:
+        ZZ_ANGLE = a.zz_angle
     if a.keep_zz != 'auto':
         a.keep_zz = None if a.keep_zz == 'none' else int(a.keep_zz)
     if a.channel is None and os.path.exists("zz_channel.json") and a.mode != "collect":
