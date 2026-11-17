@@ -1,0 +1,134 @@
+{
+ "layers": 8,
+ "keep": 62,
+ "seed": 7,
+ "keep_zz": 8,
+ "only_zz": true,
+ "zz_angle": 0.1,
+ "positive_zz": true,
+ "r1": 0.0002666666666666667,
+ "r2": 0.004949333333333333,
+ "channel": {
+  "points": [
+   [
+    0.1,
+    0.002565149160932527,
+    0.0,
+    0.0,
+    0.0038508173370396426
+   ],
+   [
+    0.2,
+    0.003672998217414819,
+    0.0,
+    0.0012181212621589776,
+    -0.0008318937276107702
+   ]
+  ],
+  "source": "zz_channel.json"
+ },
+ "backend": "qpu.forte-1",
+ "noise": "forte-1",
+ "shots": 4000,
+ "total": 9000,
+ "groups": [
+  "XXXXX",
+  "ZZZZZ",
+  "YIYXZ",
+  "YZXYI",
+  "XIYII",
+  "IYXZI",
+  "ZZXII"
+ ],
+ "h_groups": [
+  0,
+  1
+ ],
+ "jobs": [
+  {
+   "tag": "ro_0",
+   "fold": 0,
+   "group": -1,
+   "shots": 4000,
+   "job_id": "01a1ea3e-241a-7604-a68d-1c32f6d5b498",
+   "replaced": true
+  },
+  {
+   "tag": "ro_1",
+   "fold": 0,
+   "group": -1,
+   "shots": 4000,
+   "job_id": "01a1ea3e-2505-724c-91b1-ce64d0cc43c8"
+  },
+  {
+   "tag": "g0_XXXXX",
+   "fold": 1,
+   "group": 0,
+   "shots": 4163,
+   "job_id": "01a1ea3e-262a-747f-b656-29cd03c8b10a"
+  },
+  {
+   "tag": "g1_ZZZZZ",
+   "fold": 1,
+   "group": 1,
+   "shots": 4256,
+   "job_id": "01a1ea3e-270f-70ab-85f1-9e42b8aadf90"
+  },
+  {
+   "tag": "g2_YIYXZ",
+   "fold": 1,
+   "group": 2,
+   "shots": 209,
+   "job_id": "01a1ea3e-281a-756f-afcd-ccf0596ab3f6"
+  },
+  {
+   "tag": "g3_YZXYI",
+   "fold": 1,
+   "group": 3,
+   "shots": 108,
+   "job_id": "01a1ea3e-2911-7565-ba89-0a7e8715e945"
+  },
+  {
+   "tag": "g4_XIYII",
+   "fold": 1,
+   "group": 4,
+   "shots": 100,
+   "job_id": "01a1ea3e-2a26-731b-a945-d9dafec8a7f4"
+  },
+  {
+   "tag": "g5_IYXZI",
+   "fold": 1,
+   "group": 5,
+   "shots": 100,
+   "job_id": "01a1ea3e-2b2c-7416-a679-c5f7c9d7a497"
+  },
+  {
+   "tag": "g6_ZZXII",
+   "fold": 1,
+   "group": 6,
+   "shots": 100,
+   "job_id": "01a1ea3e-2c57-7718-b2a3-451893b03f7a"
+  },
+  {
+   "tag": "f3_g0_XXXXX",
+   "fold": 3,
+   "group": 0,
+   "shots": 4163,
+   "job_id": "01a1ea3e-2d63-75cc-be94-9116de93b2df"
+  },
+  {
+   "tag": "f3_g1_ZZZZZ",
+   "fold": 3,
+   "group": 1,
+   "shots": 4256,
+   "job_id": "01a1ea3e-2e74-72a9-9337-6de9c5498b05"
+  },
+  {
+   "tag": "ro_0",
+   "fold": 0,
+   "group": -1,
+   "shots": 1000,
+   "job_id": "01a1eaf6-7e19-755b-87fb-c973030273e9"
+  }
+ ]
+}
