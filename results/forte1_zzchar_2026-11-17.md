@@ -46,3 +46,28 @@ the k = 0 ZZ circuit, and of an earlier one-circuit test (job
 01a1e9ea-8a40-7157-9728-bb961f99e352), returned 00.
 
 These parameters describe the ion pair used by this two-qubit job on the day of the run.
+
+## Job identifiers
+
+| Circuit | Job ID |
+|---|---|
+| ZZ_k0 | 01a1ea19-f732-75a5-b41c-da84989156b5 |
+| ZZ_t0.1_k16 | 01a1ea19-f841-7411-a3fb-715a7eafd3f5 |
+| ZZ_t0.1_k64 | 01a1ea19-f957-7664-bfdb-05f8a14dca80 |
+| XX_k0 | 01a1ea19-fa99-7052-944b-56625015b6e8 |
+| XX_t0.1_k16 | 01a1ea19-fbba-70ab-ab3b-c3a0da7b6c08 |
+| XX_t0.1_k64 | 01a1ea19-fd07-7290-adce-230d5865ab54 |
+| XI_k0 | 01a1ea19-fe0f-7149-b1c3-c8098c4f4722 |
+| XI_t0.1_k16 | 01a1ea19-ff85-7166-a9ec-bb5f465cc3bc |
+| XI_t0.1_k64 | 01a1ea1a-008f-76b4-95e8-d520d0134f08 |
+| YI_k0 | 01a1ea1a-01c8-7715-9be2-08bc5daa91ae |
+| YI_t0.1_k16 | 01a1ea1a-0372-7275-83c3-cc8f8a264ea5 |
+| YI_t0.1_k64 | 01a1ea1a-0476-7470-ae22-9fa340423fd9 |
+| ZZ_t0.2_k16 | 01a1ea1a-0577-7574-9dc3-2d8b3fa8f9cf |
+| ZZ_t0.2_k64 | 01a1ea1a-0698-77f3-a21f-5b97ca01535a |
+| XX_t0.2_k16 | 01a1ea1a-07ec-703c-9a54-1f1c18c4302b |
+| XX_t0.2_k64 | 01a1ea1a-0a5d-7501-bd0d-23e74bc59c15 |
+| XI_t0.2_k16 | 01a1ea1a-0b63-73f8-ae16-dfec4b258200 |
+| XI_t0.2_k64 | 01a1ea1a-0c80-77de-973d-caddf0880c97 |
+| YI_t0.2_k16 | 01a1ea1a-0d96-71cc-9d9f-21aaed2e78b8 |
+| YI_t0.2_k64 | 01a1ea1a-0eb5-716b-83a3-c117424bc62f |
