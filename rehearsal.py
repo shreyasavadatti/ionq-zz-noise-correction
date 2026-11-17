@@ -964,14 +964,14 @@ def mode_submit(args):
             sys.exit("aborted")
         print("debiasing: OFF (ErrorMitigation.NO_DEBIASING)")
     jobs = dict(layers=args.layers, keep=int(B['keep']), seed=int(B['seed']),
-                keep_zz=(len(B['Hz_sp']) - len(B['H_sp'])) if B['Hz_sp'] is not None else None,
+                keep_zz=args.keep_zz,
                 only_zz=args.only_zz, zz_angle=ZZ_ANGLE, positive_zz=POSITIVE_ZZ,
                 r1=R1Q, r2=R2Q, channel=ZZCH, backend=args.backend,
                 noise=args.noise, shots=args.shots, total=args.total,
                 groups=B['groups'], h_groups=[int(g) for g in B['h_groups']], jobs=[])
     for tag, fold, gi, nat in mc:
         qc = native_qiskit(nat); qc.name = tag
-        shots = alloc[gi] if (alloc and gi >= 0) else args.shots
+        shots = alloc[gi] if (alloc and gi >= 0) else (min(args.shots, 1000) if fold == 0 else args.shots)
         kw = {} if args.backend == "simulator" else dict(
             error_mitigation=ErrorMitigation.NO_DEBIASING)
         job = backend.run(qc, shots=shots, **kw)
@@ -998,28 +998,97 @@ def mode_collect(args):
     if J.get('channel'):
         globals()['ZZCH'] = J['channel']
         print("using the ZZ-frame channel recorded at submission")
-    B = build(L=J['layers'], keep=J['keep'], verbose=False, keep_zz=J.get('keep_zz', 'auto'),
-              only_zz=J.get('only_zz', False))
-    if J['groups'] != B['groups']:
-        sys.exit("Measurement plan changed since submission; refusing to mix results.")
+    B = rebuild_for(J)
     backend = IonQProvider().get_backend(J.get('backend', 'simulator'), gateset="native")
     counts0, counts1, counts3 = {}, {}, {}
-    for j in J['jobs']:
+
+    def merge(dst, key, c):
+        acc = dst.setdefault(key, {})
+        for b_, n_ in c.items():
+            acc[b_] = acc.get(b_, 0) + n_
+
+    live = [j for j in J['jobs'] if not j.get('replaced')]
+    for j in live:
         c = parse_counts(backend.retrieve_job(j['job_id']).get_counts())
         if j['fold'] == 0:
-            counts0[j['tag']] = c
+            merge(counts0, j['tag'], c)
         else:
-            (counts1 if j['fold'] == 1 else counts3)[j['group']] = c
+            merge(counts1 if j['fold'] == 1 else counts3, j['group'], c)
     report(B, counts1, counts3, counts0,
            label=f"{J.get('backend', 'simulator')}"
                  f"{', noise_model=' + str(J['noise']) if J.get('backend', 'simulator') == 'simulator' else ''}, "
-                 f"{sum(j['shots'] for j in J['jobs'])} shots over {len(J['jobs'])} circuits")
+                 f"{sum(j['shots'] for j in live)} shots over {len(live)} jobs")
+
+
+def rebuild_for(J):
+    """Rebuild the measurement plan recorded in a jobs file. Older files stored the number
+    of kept correction terms; the energy-ranked truncation is tried if that does not match."""
+    tries = [J.get('keep_zz', 'auto')]
+    if tries[0] != 'auto':
+        tries.append('auto')
+    for kz in tries:
+        B = build(L=J['layers'], keep=J['keep'], verbose=False, keep_zz=kz,
+                  only_zz=J.get('only_zz', False))
+        if J['groups'] == B['groups']:
+            return B
+    sys.exit("Measurement plan changed since submission; refusing to mix results.")
+
+
+def mode_resubmit(args):
+    """Resubmit jobs that failed (for example TooManyShots), split into jobs of at most
+    --max-shots shots each. The failed entries are kept and marked as replaced."""
+    from qiskit_ionq import IonQProvider, ErrorMitigation
+    J = json.load(open(args.out))
+    globals()['ZZ_ANGLE'] = J.get('zz_angle')
+    globals()['POSITIVE_ZZ'] = J.get('positive_zz', True)
+    if J.get('channel'):
+        globals()['ZZCH'] = J['channel']
+    B = rebuild_for(J)
+    mc = {c[0]: c for c in measurement_circuits(B, zne=True)}
+    backend = IonQProvider().get_backend(J.get('backend', 'simulator'), gateset="native")
+    failed = []
+    for j in J['jobs']:
+        if j.get('replaced'):
+            continue
+        try:
+            st = backend.retrieve_job(j['job_id']).status().name
+        except Exception as e:
+            st = 'ERROR'
+        if st in ('ERROR', 'CANCELLED'):
+            failed.append(j)
+    if not failed:
+        print("No failed jobs."); return
+    plan = []
+    for j in failed:
+        total = min(j['shots'], 1000) if j['fold'] == 0 else j['shots']   # readout cal needs few
+        n = int(np.ceil(total / args.max_shots))
+        sizes = [total // n + (1 if i < total % n else 0) for i in range(n)]
+        plan.append((j, sizes))
+        print(f"  {j['tag']}: {j['shots']} shots -> {n} jobs of {sizes}")
+    est = sum(circuit_cost(mc[j['tag']][3], sz) for j, sizes in plan for sz in sizes)
+    print(f"estimated cost ${est:,.0f} (minimum ${MIN_CIRCUIT} per job)")
+    if J.get('backend', 'simulator') != 'simulator':
+        if input("type yes to continue: ").strip() != "yes":
+            sys.exit("aborted")
+    kw = {} if J.get('backend') == 'simulator' else dict(error_mitigation=ErrorMitigation.NO_DEBIASING)
+    for j, sizes in plan:
+        qc = native_qiskit(mc[j['tag']][3]); qc.name = j['tag']
+        j['replaced'] = True
+        for sz in sizes:
+            job = backend.run(qc, shots=int(sz), **kw)
+            J['jobs'].append(dict(tag=j['tag'], fold=j['fold'], group=j['group'], shots=int(sz),
+                                  job_id=job.job_id()))
+            print(f"  submitted {j['tag']:<24} {sz:>5} shots  {job.job_id()}")
+            json.dump(J, open(args.out, "w"), indent=1)
+    print(f"updated {args.out}")
 
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("mode", choices=["plan", "dryrun", "submit", "collect"])
+    ap.add_argument("mode", choices=["plan", "dryrun", "submit", "collect", "resubmit"])
+    ap.add_argument("--max-shots", type=int, default=1000,
+                    help="largest number of shots per job when resubmitting failed jobs")
     ap.add_argument("--shots", type=int, default=4000, help="shots per measurement basis")
     ap.add_argument("--noise", default="forte-1", help="simulator noise model")
     ap.add_argument("--backend", default="simulator",
@@ -1067,9 +1136,9 @@ if __name__ == "__main__":
         ZZ_ANGLE = a.zz_angle
     if a.keep_zz != 'auto':
         a.keep_zz = None if a.keep_zz == 'none' else int(a.keep_zz)
-    if a.channel is None and os.path.exists("zz_channel.json") and a.mode != "collect":
+    if a.channel is None and os.path.exists("zz_channel.json") and a.mode not in ("collect", "resubmit"):
         a.channel = "zz_channel.json"
-    if a.channel and a.mode != "collect":
+    if a.channel and a.mode not in ("collect", "resubmit"):
         ZZCH = load_channel(a.channel)
     {"plan": mode_plan, "dryrun": mode_dryrun, "submit": mode_submit,
-     "collect": mode_collect}[a.mode](a)
+     "collect": mode_collect, "resubmit": mode_resubmit}[a.mode](a)
