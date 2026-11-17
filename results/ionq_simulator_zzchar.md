@@ -1,7 +1,8 @@
 # ZZ-gate learning experiment on IonQ's cloud simulator
 
-Run on 15 November 2026 with `python3 zzchar.py submit` and `python3 zzchar.py collect`.
-Backend: `simulator`, noise model `forte-1`, native gate set, 500 shots per circuit, 32 circuits.
+This experiment was run on 15 November 2026 with `python3 zzchar.py submit` and
+`python3 zzchar.py collect`. It used the `simulator` backend with the `forte-1` noise model and
+the native gate set, with 32 circuits at 500 shots each.
 
 ## Measured signals
 
