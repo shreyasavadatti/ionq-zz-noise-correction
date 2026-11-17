@@ -29,83 +29,83 @@
 \maketitle
 
 \begin{abstract}
-Expectation values measured on today's quantum processors are biased by gate noise, and most error-mitigation methods pay for removing that bias with extra circuits, extra shots, or an expensive noise-learning step. This report describes a correction tailored to the native two-qubit gate of IonQ's trapped-ion processors, $\ZZ(\theta) = \exp(-i\pi\theta\, Z\otimes Z)$. The starting point is a physically motivated error model in which the main error mechanisms of this gate (dephasing of each ion, dephasing of the pair, a miscalibrated rotation angle, and a small depolarizing part) all commute with the gate itself. As a consequence, the gate's first-order error model has only four parameters, and all four, including the coherent angle error, can be read off from three short families of two-qubit circuits without Pauli twirling. With the learned parameters, the noise is removed from a measured energy by measuring a modified observable $\Heff$ on the same circuit, with no change to the circuit itself. In exact density-matrix simulations of 5-qubit circuits with 8 to 40 ZZ gates, the correction reduces the bias of the measured energy by roughly 6 to 15 times relative to raw measurement, matches zero-noise extrapolation in shallow circuits, and outperforms it in deeper circuits and whenever the gate has a coherent over-rotation, a case in which gate folding fails by construction. I then ran the method on IonQ Forte. The learning circuits showed that $\ZZ(0.1)$ over-rotates by about 4\% per gate, with an incoherent error of about 0.2\% per gate. On a 5-qubit circuit with 32 ZZ gates, the correction removed about half of the measured bias, the same amount as zero-noise extrapolation, with a smaller error bar. The other half of the error is not described by a model learned on a single ion pair, and I am now working on finding where it comes from.
+Gate noise shifts the expectation values measured on current quantum processors, and most error-mitigation methods need extra circuits, many more shots, or a costly noise-learning step to remove this shift. In this work I build a correction for the native two-qubit gate of IonQ's trapped-ion processors, $\ZZ(\theta) = \exp(-i\pi\theta\, Z\otimes Z)$. I model the main errors of this gate as dephasing of each ion, dephasing of the ion pair, an error in the rotation angle, and a small depolarizing part. All of these commute with the gate, so the first-order error model has only four parameters. I show that all four, including the angle error, can be measured with three short families of two-qubit circuits without Pauli twirling. With these parameters, I remove the noise from a measured energy by measuring a modified observable $\Heff$ on the same circuit. In density-matrix simulations of 5-qubit circuits with 8 to 40 ZZ gates, the correction reduces the energy bias by 6 to 15 times compared with raw measurement. It performs about as well as zero-noise extrapolation (ZNE) in shallow circuits and better in deeper circuits, and it keeps working when the gate over-rotates, where ZNE with gate folding does not. I then ran the method on IonQ Forte. The learning circuits showed that $\ZZ(0.1)$ over-rotates by about 4\% per gate and has about 0.2\% incoherent error per gate. On a 5-qubit circuit with 32 ZZ gates, the correction removed about half of the bias, the same as ZNE, with a smaller error bar. The other half of the error is not captured by a model learned on one pair of ions, and I am now working out where it comes from.
 \end{abstract}
 
 \section{Introduction}
 
-A near-term quantum computation usually ends with an estimate of an expectation value, such as the energy $\langle H\rangle$ of a variational state. Every gate in the circuit adds a little noise, and the noise does not average away: it shifts the estimate systematically, so that taking more shots only makes a wrong answer more precise. Error mitigation is the collection of techniques that try to remove this bias without full error correction~\cite{cai2023review}.
+Most near-term quantum algorithms end by estimating an expectation value, such as the energy $\langle H\rangle$ of a variational state. Each gate adds some noise, and this noise does not average out. It shifts the estimate in one direction, so more shots only give a more precise wrong answer. Error mitigation methods try to remove this shift without full error correction~\cite{cai2023review}.
 
-The two most widely used methods illustrate the trade-offs. Zero-noise extrapolation (ZNE) runs the circuit at several amplified noise levels and extrapolates back to zero noise~\cite{temme2017,li2017,kandala2019}. It needs no noise model, but extrapolation amplifies statistical error, and the usual way of amplifying noise on hardware, gate folding~\cite{giurgica2020}, assumes that a gate followed by its inverse adds noise rather than cancelling it. Probabilistic error cancellation (PEC) inverts a learned noise model exactly in expectation~\cite{temme2017,vandenberg2023}, but its sampling cost grows exponentially with the total noise, and learning the model requires twirling the gates into Pauli channels, which turns any coherent error into incoherent noise before it can be seen. Tensor-network error mitigation (TEM)~\cite{filippov2023} moves the inverse noise map into classical post-processing of the measured observable, which avoids the sampling overhead of PEC but still relies on a learned Pauli noise model and on tensor-network contraction.
+The two most common methods each have a cost. Zero-noise extrapolation (ZNE) runs the circuit at several increased noise levels and extrapolates back to zero~\cite{temme2017,li2017,kandala2019}. It does not need a noise model, but the extrapolation increases the statistical error. On hardware the noise is usually increased by gate folding~\cite{giurgica2020}, which assumes that a gate followed by its inverse adds noise. Probabilistic error cancellation (PEC) inverts a learned noise model~\cite{temme2017,vandenberg2023}, but its shot cost grows exponentially with the total noise. Learning its noise model also requires twirling the gates, which turns any coherent error into incoherent noise. Tensor-network error mitigation (TEM)~\cite{filippov2023} applies the inverse noise map to the measured observable in classical post-processing. This avoids the shot cost of PEC, but it still needs a learned Pauli noise model and a tensor-network calculation.
 
-The question behind this project is narrower than any of these methods: \emph{if one knows the physics of a specific hardware gate, how cheap can learning and removing its error become?} I study this for the native entangling gate of IonQ's trapped-ion processors. The answer developed here has three parts.
+In this project I ask a narrower question: if we know the physics of one specific hardware gate, how cheaply can we learn its error and remove it? I study this for the native entangling gate of IonQ's trapped-ion processors. The work has three parts.
 
 \begin{enumerate}[leftmargin=*]
-\item \textbf{A structured error model.} In a physically motivated model of the trapped-ion ZZ gate, the main error processes are generated by operators that commute with the gate. Section~\ref{sec:hardware} tests this on Forte. The first-order error model therefore has four numbers per gate angle: a depolarizing probability, a single-ion dephasing probability, a pair dephasing probability, and a coherent angle shift (Section~\ref{sec:model}).
-\item \textbf{Learning without twirling.} Because the error commutes with the gate, repeating the gate $k$ times repeats the error exactly $k$ times. Three families of two-qubit circuits then isolate the four parameters in closed form, with state-preparation and readout errors absorbed into fitted intercepts. The coherent shift appears directly as a phase slope, instead of being converted into incoherent noise (Section~\ref{sec:learning}).
-\item \textbf{A closed-form corrected observable.} A first-order expansion of the noisy circuit gives an operator $\Heff$ whose expectation on the \emph{noisy} state equals the noiseless $\langle H\rangle$ up to second-order terms. It is measured on the same circuit with additional measurement bases only, and its statistical cost is modestly above that of raw measurement and below that of ZNE (Section~\ref{sec:correction}).
+\item \textbf{Error model.} In a physical model of the trapped-ion ZZ gate, the main errors commute with the gate. The first-order error model then has four numbers for each gate angle: a depolarizing probability, a single-ion dephasing probability, a pair dephasing probability, and an angle error (Section~\ref{sec:model}). I test this model on Forte in Section~\ref{sec:hardware}.
+\item \textbf{Learning without twirling.} Since the error commutes with the gate, repeating the gate $k$ times repeats the error exactly $k$ times. Three families of two-qubit circuits then give the four parameters in closed form. State-preparation and readout errors only change the fitted intercepts. The angle error appears directly as a phase that grows with $k$ (Section~\ref{sec:learning}).
+\item \textbf{Corrected observable.} A first-order expansion of the noisy circuit gives an operator $\Heff$ whose expectation on the \emph{noisy} state equals the noiseless $\langle H\rangle$ up to second-order terms. It is measured on the same circuit, using a few extra measurement bases. Its statistical cost is slightly higher than raw measurement and lower than ZNE (Section~\ref{sec:correction}).
 \end{enumerate}
 
-Section~\ref{sec:results} gives simulation results and an end-to-end run on IonQ's cloud simulator, Section~\ref{sec:hardware} gives the first results on IonQ Forte and the work now in progress, and Section~\ref{sec:limits} discusses what the method does not yet do. I want to be clear at the outset about what is claimed. The idea of applying an inverse noise map to the observable is not new~\cite{filippov2023}; what is new here is the gate-specific structure that makes the noise model small, learnable without twirling, and inclusive of coherent error. No claim of quantum advantage is made. The hardware results in Section~\ref{sec:hardware} come from one day of runs on one device and should be read as a first test, not a final evaluation.
+Section~\ref{sec:results} gives simulation results and a full run on IonQ's cloud simulator. Section~\ref{sec:hardware} gives the first results on IonQ Forte and the work I am doing now. Section~\ref{sec:limits} lists the limitations. Applying an inverse noise map to the observable is not a new idea~\cite{filippov2023}. What is new here is using the structure of this particular gate to make the noise model small, to learn it without twirling, and to include the coherent error. I do not claim any quantum advantage. The hardware results come from one day of runs on one device, so they are a first test and not a final evaluation.
 
-\section{How the project arrived at this question}
+\section{Background: how this project changed}
 \label{sec:history}
 
-This work began as a different project. The original goal was to describe how hardware noise deforms the quantum geometric tensor of a variational circuit, through a formula in which each noise channel contributes an additive, angle-independent correction to the quantum Fisher information. Careful numerical auditing showed that this formulation cannot work. The symmetric logarithmic derivative quantum Fisher information is positively homogeneous of degree one in the noise strengths but is not differentiable at zero noise, so no fixed per-channel correction matrices can exist. A low-rank factorized version of the deformation also failed, with effective ranks of 16 to 20 out of 22 across many random circuits. A noise-aware natural gradient optimizer built on these ideas did not outperform the standard quantum natural gradient~\cite{stokes2020,koczor2022} across seeds, regularizers and ansatz sizes, even when given the exact noise model. Several intermediate positive results were traced to simulator bugs or to single-seed artifacts and were retracted.
+This work started as a different project. My first goal was to describe how hardware noise changes the quantum geometric tensor of a variational circuit, using a formula where each noise channel adds a fixed correction to the quantum Fisher information. Numerical checks showed that this approach cannot work. The symmetric logarithmic derivative quantum Fisher information is positively homogeneous of degree one in the noise strengths, but it is not differentiable at zero noise, so fixed per-channel correction matrices cannot exist. A low-rank version of the correction also failed, with effective ranks of 16 to 20 out of 22 across many random circuits. A noise-aware natural gradient optimizer based on these ideas did not do better than the standard quantum natural gradient~\cite{stokes2020,koczor2022}, across seeds, regularizers and ansatz sizes, even with the exact noise model. Some early positive results came from simulator bugs or from single random seeds, and I withdrew them.
 
-One result survived every test, and it is the subject of this report. A first-order correction to the measured observable, built from a noise channel derived from trapped-ion physics, removed most of the noise-induced bias in simulation. In the first version of this work, the channel was derived for the M{\o}lmer-S{\o}rensen (MS) gate~\cite{molmer1999} and calibrated to a published MS-gate error budget of about $99.5\%$ fidelity~\cite{fang2022}. In density-matrix simulations of 4 to 7 qubits, three Hamiltonians and six random circuits each, the corrected observable reduced the bias by factors between 14 and 109 in 69 of 72 configurations, with no loss of performance as the number of qubits grew. Since then, every claim in this project has had to hold across many random circuits and several Hamiltonians before I accepted it.
+The part that held up was a first-order correction to the measured observable, built from a noise model based on trapped-ion physics. In the first version I derived this model for the M{\o}lmer-S{\o}rensen (MS) gate~\cite{molmer1999} and calibrated it to a published MS-gate error budget of about $99.5\%$ fidelity~\cite{fang2022}. In density-matrix simulations with 4 to 7 qubits, three Hamiltonians and six random circuits each, the correction reduced the bias by 14 to 109 times in 69 of 72 cases, and it did not get worse as the number of qubits grew. Since then I only accept a result if it holds across many random circuits and several Hamiltonians.
 
-Two facts then forced a rebuild. First, IonQ's Forte system exposes a native ZZ gate rather than an MS gate, so the error generators had to be re-derived in the ZZ frame. Second, a calibrated channel taken from the literature is not good enough for hardware: the correction is only as accurate as the noise parameters fed into it, and those must be measured on the device at the time of the experiment. The rest of this report describes the rebuilt method.
+I then had to rebuild the method for two reasons. First, IonQ Forte uses a native ZZ gate rather than an MS gate, so I had to redo the error model for the ZZ gate. Second, an error model taken from a paper is not enough for real hardware. The correction is only as good as its noise parameters, and these have to be measured on the device at the time of the experiment. The rest of this document describes the rebuilt method.
 
 \section{The ZZ gate and its error model}
 \label{sec:model}
 
-IonQ's native gate set consists of the single-qubit gates $\mathrm{GPI}(\phi)$ and $\mathrm{GPI2}(\phi)$ and the two-qubit gate
+IonQ's native gates are the single-qubit gates $\mathrm{GPI}(\phi)$ and $\mathrm{GPI2}(\phi)$ and the two-qubit gate
 \begin{equation}
 \ZZ(\theta) = \exp\!\left(-i\pi\theta\, Z_a Z_b\right),
 \end{equation}
-with angles measured in turns. Single-qubit $z$ rotations are implemented virtually by phase tracking and are noiseless. I model the error that accompanies one $\ZZ(\theta)$ gate on ions $a$ and $b$ as a channel $\mathcal{N}_\theta$ composed of four parts:
+with angles in turns. Single-qubit $z$ rotations are done in software by tracking phases, so they have no error. I model the error of one $\ZZ(\theta)$ gate on ions $a$ and $b$ as a channel $\mathcal{N}_\theta$ with four parts:
 \begin{enumerate}[leftmargin=*]
-\item a coherent angle shift $\varepsilon$, that is, the gate actually applied is $\ZZ(\theta+\varepsilon)$;
-\item pair dephasing, $\rho \mapsto (1-p_{zz})\rho + p_{zz}\, Z_aZ_b\,\rho\, Z_aZ_b$, from fluctuations in the strength or duration of the interaction;
-\item single-ion dephasing, $\rho \mapsto (1-p_z)\rho + p_z\, Z_q\rho Z_q$ for each $q\in\{a,b\}$, from laser phase noise and magnetic field fluctuations;
-\item two-qubit depolarizing noise with total probability $p_d$, spread evenly over the 15 non-identity two-qubit Pauli operators, as a catch-all for processes such as spontaneous scattering.
+\item an angle error $\varepsilon$, so the gate actually applied is $\ZZ(\theta+\varepsilon)$;
+\item pair dephasing, $\rho \mapsto (1-p_{zz})\rho + p_{zz}\, Z_aZ_b\,\rho\, Z_aZ_b$, from fluctuations in the strength or length of the interaction;
+\item single-ion dephasing, $\rho \mapsto (1-p_z)\rho + p_z\, Z_q\rho Z_q$ for each $q\in\{a,b\}$, from laser phase noise and magnetic field noise;
+\item two-qubit depolarizing noise with total probability $p_d$, spread evenly over the 15 non-identity two-qubit Pauli operators, which covers other processes such as spontaneous scattering.
 \end{enumerate}
-The first three parts are generated by $Z_aZ_b$, $Z_a$ and $Z_b$, all of which commute with $\ZZ(\theta)$. The depolarizing part is invariant under conjugation by any unitary and so commutes with the gate as a channel. This commutation is the property the rest of the method relies on. It means that the error can be placed before or after the gate without changing the model, and that $k$ repetitions of a noisy gate equal $k$ repetitions of the ideal gate followed by $\mathcal{N}_\theta^{\,k}$.
+The first three parts are generated by $Z_aZ_b$, $Z_a$ and $Z_b$, which all commute with $\ZZ(\theta)$. The depolarizing channel commutes with every unitary. The whole method depends on this. It means the error can be placed before or after the gate, and that $k$ noisy gates are the same as $k$ ideal gates followed by $\mathcal{N}_\theta^{\,k}$.
 
-The rates may depend on the gate angle. A longer interaction accumulates more dephasing, so it is natural to expect rates proportional to $|\theta|$; a gate whose error is dominated by fixed overheads would instead have rates independent of $\theta$. Rather than assume either, the rates are learned at two angles and interpolated linearly in $|\theta|$ between them, which reproduces both cases exactly.
+The error rates may depend on the gate angle. A longer interaction collects more dephasing, so the rates might be proportional to $|\theta|$. If the error comes mostly from fixed overheads, the rates would not depend on $\theta$. I do not assume either. I measure the rates at two angles and interpolate linearly in $|\theta|$, which covers both cases.
 
 \section{The corrected observable}
 \label{sec:correction}
 
-Write the noisy circuit as alternating ideal gates $\mathcal{U}_j$ and noise channels $\mathcal{N}_j = \mathbb{1} + \mathcal{E}_j$, with $\mathcal{E}_j$ small. Expanding to first order in the $\mathcal{E}_j$,
+I write the noisy circuit as ideal gates $\mathcal{U}_j$ followed by noise channels $\mathcal{N}_j = \mathbb{1} + \mathcal{E}_j$, where $\mathcal{E}_j$ is small. To first order in the $\mathcal{E}_j$,
 \begin{equation}
 \rho_{\mathrm{noisy}} = \rho_{\mathrm{ideal}} + \sum_j \mathcal{W}_j\big(\mathcal{E}_j(\rho_j)\big) + O(\mathcal{E}^2),
 \end{equation}
-where $\rho_j$ is the ideal state just after gate $j$ and $\mathcal{W}_j(\cdot) = W_j(\cdot)W_j^\dagger$ is the ideal unitary evolution from gate $j$ to the end of the circuit. Taking the expectation of $H$ and moving each term into the Heisenberg picture gives a bias $\sum_j \Tr\!\big[\mathcal{E}_j^\dagger(W_j^\dagger H W_j)\,\rho_j\big]$. To cancel it, define
+where $\rho_j$ is the ideal state right after gate $j$ and $\mathcal{W}_j(\cdot) = W_j(\cdot)W_j^\dagger$ is the ideal evolution from gate $j$ to the end of the circuit. Taking the expectation of $H$ and moving each term to the Heisenberg picture gives the bias $\sum_j \Tr\!\big[\mathcal{E}_j^\dagger(W_j^\dagger H W_j)\,\rho_j\big]$. To cancel it, I define
 \begin{equation}
 \Heff = H - \sum_j W_j\, \mathcal{E}_j^\dagger\!\left(W_j^\dagger H W_j\right) W_j^\dagger .
 \label{eq:heff}
 \end{equation}
-Since $\rho_{\mathrm{noisy}} = W_j\rho_jW_j^\dagger + O(\mathcal{E})$, a direct substitution shows that
+Since $\rho_{\mathrm{noisy}} = W_j\rho_jW_j^\dagger + O(\mathcal{E})$, substituting gives
 \begin{equation}
 \Tr\!\left[\Heff\, \rho_{\mathrm{noisy}}\right] = \Tr\!\left[H \rho_{\mathrm{ideal}}\right] + O(\mathcal{E}^2).
 \end{equation}
-In words: measuring $\Heff$ on the noisy device returns the noiseless energy, up to second-order terms. For the ZZ error model of Section~\ref{sec:model}, the adjoint of the error map acting on an operator $O$ is
+So measuring $\Heff$ on the noisy device gives the noiseless energy, up to second-order terms. For the ZZ error model of Section~\ref{sec:model}, the adjoint error map acting on an operator $O$ is
 \begin{multline}
 \mathcal{E}^\dagger(O) = \big(U_\varepsilon^\dagger O U_\varepsilon - O\big) + p_{zz}\big(Z_aZ_b\,O\,Z_aZ_b - O\big) + p_z \sum_{q\in\{a,b\}}\big(Z_q O Z_q - O\big) \\
 + p_d\Big(\tfrac{1}{15}\textstyle\sum_{P\neq I} P O P - O\Big),
 \end{multline}
-with $U_\varepsilon = \exp(-i\pi\varepsilon Z_aZ_b)$. The coherent term is kept in its exact unitary form rather than linearized. Single-qubit gate errors are included in the same way using IonQ's published depolarizing rate for those gates.
+with $U_\varepsilon = \exp(-i\pi\varepsilon Z_aZ_b)$. I keep the coherent term in its exact unitary form instead of linearizing it. I include single-qubit gate errors in the same way, using IonQ's published depolarizing rate for those gates.
 
-In practice $\Heff$ is expanded in Pauli strings. The Hamiltonian's own terms are kept exactly. Of the correction terms, I keep the fewest whose combined contribution to the predicted energy, $c_i\langle P_i\rangle$ in the model state, is within 5\% of the full correction. Ranking terms by their effect on the energy, rather than by the size of their coefficients, matters when the error is coherent: the correction is then spread over many small terms, and keeping only the largest coefficients can make the estimate worse. The retained strings are grouped into qubit-wise commuting measurement bases, and shots are allocated across bases in proportion to the square root of each basis's variance. Two additional circuits, preparing all ions in $|0\rangle$ and in $|1\rangle$, measure each ion's readout error so that readout can be inverted in post-processing for every estimator.
+In practice I expand $\Heff$ in Pauli strings. I keep all terms of the Hamiltonian. From the correction, I keep the smallest set of terms whose total contribution to the predicted energy, $\sum_i c_i\langle P_i\rangle$ in the model state, is within 5\% of the full correction. I rank terms by their effect on the energy and not by the size of their coefficients. This is important for coherent errors, because their correction is spread over many small terms, and keeping only the largest coefficients can make the estimate worse. I group the kept strings into qubit-wise commuting measurement bases and give each basis a number of shots proportional to the square root of its variance. Two more circuits, which prepare all ions in $|0\rangle$ and in $|1\rangle$, measure the readout error of each ion so that I can correct readout for every estimator.
 
-Because $\Heff$ is measured on the same circuit, the correction adds no gates and no circuit depth. Its costs are the additional measurement bases and a variance that is somewhat larger than that of $H$, because the correction terms add to the observable's spread. Both are quantified in Section~\ref{sec:results}.
+Since $\Heff$ is measured on the same circuit, the correction adds no gates and no depth. It costs some extra measurement bases, and its variance is a little larger than that of $H$. I give both costs in Section~\ref{sec:results}.
 
 \section{Learning the error model without twirling}
 \label{sec:learning}
 
-Each part of the error model multiplies a Pauli operator either by one (if the two commute) or by a fixed factor (if they anticommute). Writing $D = 1 - \tfrac{16}{15}p_d$, $o_z = 1-2p_z$ and $o_{zz} = 1 - 2p_{zz}$, the three observables used for learning transform as in Table~\ref{tab:eigs}.
+Each part of the error model either leaves a Pauli operator unchanged (if they commute) or multiplies it by a fixed factor (if they anticommute). With $D = 1 - \tfrac{16}{15}p_d$, $o_z = 1-2p_z$ and $o_{zz} = 1 - 2p_{zz}$, the three observables I use for learning change as shown in Table~\ref{tab:eigs}.
 
 \begin{table}[h]
 \centering
@@ -119,17 +119,17 @@ XX & $|{+}{+}\rangle$ & $X_aX_b$ & $1$ & $o_z$ & $o_z$ & $D$\\
 X1 & $|{+}0\rangle$ & $X_a$ and $Y_a$ & $o_{zz}$ & $o_z$ & $1$ & $D$\\
 \bottomrule
 \end{tabular}
-\caption{Factor by which each error mechanism multiplies the measured observable per gate. In the X1 family the second ion stays in $|0\rangle$, so $\ZZ(\theta)$ rotates ion $a$ about $z$ by $2\pi\theta$, and $\langle X_a\rangle + i\langle Y_a\rangle$ acquires the phase $e^{2\pi i(\theta+\varepsilon)}$ per gate.}
+\caption{Factor by which each error multiplies the measured observable per gate. In the X1 family the second ion stays in $|0\rangle$, so $\ZZ(\theta)$ rotates ion $a$ about $z$ by $2\pi\theta$, and $\langle X_a\rangle + i\langle Y_a\rangle$ picks up the phase $e^{2\pi i(\theta+\varepsilon)}$ per gate.}
 \label{tab:eigs}
 \end{table}
 
-For each family, the gate is applied $k$ times for several values of $k$, and the signal decays as $A f^k$, where the intercept $A$ absorbs state-preparation and readout error and the decay factor $f$ depends only on the gate. The three decay factors are
+For each family I apply the gate $k$ times for several values of $k$. The signal decays as $A f^k$. The intercept $A$ contains the state-preparation and readout error, and the decay factor $f$ depends only on the gate. The three decay factors are
 \begin{equation}
-f_{ZZ} = D,\qquad f_{XX} = D\,o_z^2,\qquad f_{X1} = D\,o_z\,o_{zz},
+f_{ZZ} = D,\qquad f_{XX} = D\,o_z^2,\qquad f_{X1} = D\,o_z\,o_{zz}.
 \end{equation}
-which invert in closed form: $D$ from the first family, $o_z$ from the ratio of the second to the first, and $o_{zz}$ from the third. The coherent shift is the slope of the unwrapped phase of $\langle X_a\rangle + i\langle Y_a\rangle$ against $k$, after the known rotation $2\pi k\theta$ has been removed. No step requires twirling, so the coherent part of the error is measured directly instead of being converted into an increase in the incoherent rates.
+I get $D$ from the first family, $o_z$ from the ratio of the second to the first, and $o_{zz}$ from the third. The angle error is the slope of the phase of $\langle X_a\rangle + i\langle Y_a\rangle$ against $k$, after removing the expected rotation $2\pi k\theta$. None of these steps uses twirling, so I measure the coherent error directly.
 
-The experiment uses two angles, $\theta = 0.1$ and $0.2$ turns, repetition counts $k \in \{0, 16, 64\}$ and 500 shots per circuit. The $k = 0$ circuits contain no ZZ gate and are shared between the two angles, so the experiment needs 20 circuits. Because IonQ bills each circuit at a fixed minimum, the number of circuits rather than the number of shots sets the cost, and a denser set of repetition counts was found to add cost without improving the estimates. To test the estimator, I simulated this experiment 40 times on a known channel with finite shots and readout error. Table~\ref{tab:learner} shows that every parameter is recovered without detectable bias. The rates are determined to about 15 to 30\% of their values, and a coherent over-rotation of 1\% of the gate angle is resolved at about five standard deviations.
+I use two angles, $\theta = 0.1$ and $0.2$ turns, with $k \in \{0, 16, 64\}$ and 500 shots per circuit. The $k = 0$ circuits have no ZZ gate, so both angles share them, and the experiment needs 20 circuits. IonQ charges a fixed minimum per circuit, so the number of circuits, not the number of shots, sets the cost. Adding more values of $k$ raised the cost without improving the estimates. To test the fit, I simulated this experiment 40 times with a known error model, finite shots and readout error. Table~\ref{tab:learner} shows that the fit recovers every parameter without visible bias. The error rates are found to within about 15 to 30\% of their values, and an over-rotation of 1\% of the gate angle is detected at about five standard deviations.
 
 \begin{table}[h]
 \centering
@@ -146,18 +146,18 @@ $p_{zz}$ & $0.00160$ & $0.00170 \pm 0.00039$ & $0.00320$ & $0.00312 \pm 0.00065$
 $\varepsilon$ (turns) & $0.00100$ & $0.00100 \pm 0.00021$ & $0.00200$ & $0.00201 \pm 0.00026$\\
 \bottomrule
 \end{tabular}
-\caption{Recovery of a known error model by the 20-circuit learning experiment (500 shots per circuit, 0.6\% readout error). Learned values are the mean and standard deviation over 40 independent simulated experiments.}
+\caption{Parameters learned from a known error model with the 20-circuit experiment (500 shots per circuit, 0.6\% readout error). Learned values are the mean and standard deviation over 40 simulated experiments.}
 \label{tab:learner}
 \end{table}
 
-\section{Results}
+\section{Simulation results}
 \label{sec:results}
 
 \subsection{Simulation study}
 
-The method was tested in exact density-matrix simulations of 5-qubit circuits built from layers of single-qubit rotations followed by ZZ gates on neighbouring ions, with random single-qubit rotation angles drawn from a fixed seed for each circuit and every ZZ gate at $\theta = 0.1$ turns. The measured observables were a transverse-field Ising Hamiltonian (TFIM) and an XXZ Heisenberg Hamiltonian. The simulated hardware had all four error mechanisms switched on, with rates growing in proportion to the gate angle and a total two-qubit error of 0.44\% per gate at $\theta = 0.1$ (1.1\% at $\theta = 0.25$). It also had 0.6\% readout error and small single-qubit gate errors that the correction does not model at all. The error model used for the correction was not given to it: it was learned from a simulated run of the learning experiment of Section~\ref{sec:learning} at the circuit's gate angle (32 circuits, 500 shots each). 
+I tested the method with exact density-matrix simulations of 5-qubit circuits. Each layer has random single-qubit rotations followed by ZZ gates on neighbouring ions, and every ZZ gate has $\theta = 0.1$ turns. I used two Hamiltonians, a transverse-field Ising model (TFIM) and an XXZ Heisenberg model. The simulated hardware had all four errors, with rates proportional to the gate angle and a total two-qubit error of 0.44\% per gate at $\theta = 0.1$ (1.1\% at $\theta = 0.25$). It also had 0.6\% readout error and small single-qubit gate errors that the correction does not include. The correction did not get the true error model. It used parameters learned from a simulated run of the learning experiment at the circuit's gate angle (32 circuits, 500 shots each).
 
-Four estimators were compared on every circuit: raw measurement, raw measurement with readout inversion, ZNE with gate folding $\ZZ(\theta)\to\ZZ(\theta)\ZZ(-\theta)\ZZ(\theta)$ at noise scales 1 and 3 plus readout inversion, and the corrected observable $\Heff$ plus readout inversion. Table~\ref{tab:sim} summarizes the results at 20 and 40 ZZ gates.
+I compared four estimators on every circuit: raw measurement, raw measurement with readout correction, ZNE with gate folding $\ZZ(\theta)\to\ZZ(\theta)\ZZ(-\theta)\ZZ(\theta)$ at noise scales 1 and 3 plus readout correction, and the corrected observable $\Heff$ plus readout correction. Table~\ref{tab:sim} gives the results at 20 and 40 ZZ gates.
 
 \begin{table}[h]
 \centering
@@ -172,44 +172,42 @@ Circuit & Hamiltonian & raw & readout only & ZNE & this work & beats ZNE\\
  & XXZ & $0.036$ & $0.037$ & $0.022$ & $0.006$ & 8 of 8\\
 \bottomrule
 \end{tabular}
-\caption{Median absolute bias of the estimated energy over random circuits, with 1\% coherent over-rotation in every ZZ gate. The correction uses an error model learned from finite-shot characterization data.}
+\caption{Median absolute bias of the estimated energy over random circuits, with a 1\% over-rotation in every ZZ gate. The correction uses error parameters learned from simulated finite-shot data.}
 \label{tab:sim}
 \end{table}
 
-Three observations follow from these numbers and from Figures~\ref{fig:depth} and~\ref{fig:coherent}.
+\textbf{Shallow circuits.} With 8 to 16 ZZ gates, the corrected observable and ZNE both remove about 90\% of the raw bias, and neither is consistently better. I do not claim an advantage here.
 
-\textbf{Shallow circuits: a tie with ZNE.} At 8 to 16 ZZ gates, the corrected observable and ZNE both remove about 90\% of the raw bias, and neither is consistently better. I do not claim an advantage in this regime.
+\textbf{Deeper circuits.} With 24 to 40 ZZ gates, the bias left by ZNE grows faster than the bias left by the correction (Figure~\ref{fig:depth}). At 40 gates the correction does better than ZNE on every circuit I tested, and its median bias is 1.7 to 4 times smaller. The corrected bias also grows with depth because the correction is only first order. My earlier MS-gate simulations put the useful range at about 32 two-qubit gates for errors of this size.
 
-\textbf{Deeper circuits: the correction holds up better.} As the circuit grows to 24 to 40 ZZ gates, the bias left by ZNE rises faster than that of the corrected observable (Figure~\ref{fig:depth}). At 40 gates the correction is better than ZNE on every circuit tested, and its median bias is 1.7 to 4 times smaller. The first-order truncation does eventually show: the corrected bias also rises with depth, and earlier MS-gate studies placed the useful range of the first-order correction at roughly 32 two-qubit gates for errors of this size.
-
-\textbf{Coherent error: ZNE fails, the correction does not.} When each ZZ gate over-rotates by a fixed fraction of its angle, a folded gate $\ZZ(\theta)\ZZ(-\theta)\ZZ(\theta)$ carries the shift $\varepsilon - \varepsilon + \varepsilon = \varepsilon$, the same as the unfolded gate. Folding therefore does not amplify this part of the noise, and the extrapolation misattributes it. Figure~\ref{fig:coherent} shows the consequence: at 5\% over-rotation the bias after ZNE is about five times that of the correction, and at 10\% ZNE is worse than doing nothing. The corrected observable inverts the learned shift exactly and stays below 0.03 throughout. Section~\ref{sec:hardware} shows that Forte's $\ZZ(0.1)$ does have a coherent over-rotation of about this size.
+\textbf{Over-rotation.} If each ZZ gate over-rotates by a fixed fraction of its angle, the folded gate $\ZZ(\theta)\ZZ(-\theta)\ZZ(\theta)$ has the angle error $\varepsilon - \varepsilon + \varepsilon = \varepsilon$, the same as one gate. Folding does not increase this error, so the extrapolation handles it wrongly. Figure~\ref{fig:coherent} shows the effect. At 5\% over-rotation the bias after ZNE is about five times the bias after correction, and at 10\% ZNE is worse than no mitigation. The correction removes the learned angle error exactly and its bias stays below 0.03. In Section~\ref{sec:hardware} I find that Forte's $\ZZ(0.1)$ over-rotates by about this amount.
 
 \begin{figure}[t]
 \centering
 \begin{minipage}[t]{0.48\textwidth}
 \centering
 \includegraphics[width=\linewidth]{figures/fig_depth.pdf}
-\caption{Bias of the estimated TFIM energy against circuit depth, with 1\% coherent over-rotation. Lines are medians over 8 random circuits; bands show the interquartile range.}
+\caption{Bias of the estimated TFIM energy against circuit depth, with 1\% over-rotation. Lines are medians over 8 random circuits and bands show the interquartile range.}
 \label{fig:depth}
 \end{minipage}\hfill
 \begin{minipage}[t]{0.48\textwidth}
 \centering
 \includegraphics[width=\linewidth]{figures/fig_coherent.pdf}
-\caption{Bias of the estimated TFIM energy at 20 ZZ gates as the coherent over-rotation of each gate grows. ZNE cannot amplify this error by folding; the correction inverts it.}
+\caption{Bias of the estimated TFIM energy at 20 ZZ gates as the over-rotation of each gate grows. Folding cannot increase this error, while the correction removes it.}
 \label{fig:coherent}
 \end{minipage}
 \end{figure}
 
-\textbf{Statistical cost.} Removing bias is only useful if it does not cost too many shots. In a simulated 5-qubit run with 13{,}000 total shots, the standard error of the corrected estimate was $0.046$, compared with $0.038$ for raw measurement and $0.060$ for ZNE. To reach a given precision, ZNE therefore needs about 1.7 times as many shots as the corrected observable, which in turn needs about 1.5 times as many as raw measurement.
+\textbf{Shot cost.} In a simulated 5-qubit run with 13{,}000 shots in total, the standard error was $0.046$ for the corrected estimate, $0.038$ for raw measurement and $0.060$ for ZNE. So for the same precision, ZNE needs about 1.7 times as many shots as the correction, and the correction needs about 1.5 times as many as raw measurement.
 
-\subsection{End-to-end run on IonQ's cloud simulator}
+\subsection{Run on IonQ's cloud simulator}
 
-Before spending hardware credits, the learning experiment was run through IonQ's cloud service on its simulator with the \texttt{forte-1} noise model, using exactly the code and native gates that will be sent to hardware. This run used an earlier and larger version of the plan, with $k \in \{0, 4, 16, 64\}$ and 32 circuits of 500 shots each; the job identifiers are recorded in the code repository. Figure~\ref{fig:ionqsim} shows the measured decays and Table~\ref{tab:ionqsim} the learned parameters.
+Before using hardware credits, I ran the learning experiment on IonQ's cloud simulator with the \texttt{forte-1} noise model, using the same code and native gates that I later sent to hardware. This run used an earlier, larger plan with $k \in \{0, 4, 16, 64\}$ and 32 circuits of 500 shots each. The job IDs are in the code repository. Figure~\ref{fig:ionqsim} shows the measured decays and Table~\ref{tab:ionqsim} the learned parameters.
 
 \begin{figure}[t]
 \centering
 \includegraphics[width=0.92\textwidth]{figures/fig_ionq_simulator.pdf}
-\caption{Learning experiment run on IonQ's cloud simulator (\texttt{forte-1} noise model, 500 shots per circuit). Points are measured; lines are the decays predicted by the learned parameters. The three families decay at nearly the same rate, which is the signature of purely depolarizing noise.}
+\caption{Learning experiment on IonQ's cloud simulator (\texttt{forte-1} noise model, 500 shots per circuit). Points are measured values and lines are the decays given by the learned parameters. The three families decay at almost the same rate, as expected for depolarizing noise.}
 \label{fig:ionqsim}
 \end{figure}
 
@@ -224,20 +222,20 @@ $0.1$ & $0.0124$ & $-0.0003$ & $0.0005$ & $+0.0004$\\
 $0.2$ & $0.0120$ & $\phantom{-}0.0005$ & $0.0012$ & $-0.0009$\\
 \bottomrule
 \end{tabular}
-\caption{Parameters learned from the IonQ cloud simulator. Given the uncertainties of Table~\ref{tab:learner}, the dephasing rates and the coherent shift are all consistent with zero.}
+\caption{Parameters learned from the IonQ cloud simulator. Given the uncertainties in Table~\ref{tab:learner}, the dephasing rates and the angle error are consistent with zero.}
 \label{tab:ionqsim}
 \end{table}
 
-This run served as a null test, and the learner passed it. IonQ's documentation describes its simulator noise in terms of depolarizing error rates, and the learner attributed essentially all of the error to the depolarizing term while reporting dephasing and coherent shift consistent with zero. It did not invent structure that is not there. The run also produced two findings about the simulator itself. The error per gate, about 1.2\%, is roughly 2.6 times the value implied by IonQ's published depolarizing parameter for the \texttt{forte-1} model; an independent fit in an earlier stage of this project, using full 5-qubit circuits, found a similar factor of about 3.3. And the error is the same at both angles (a spread of 1.16 between them, compared with 1.73 if it were proportional to the angle), so in the simulator the two-qubit error is constant per gate. As Section~\ref{sec:hardware} shows, the hardware behaves differently.
+IonQ's documentation describes the simulator noise with depolarizing error rates. The fit put almost all of the error in the depolarizing term and found dephasing and angle error consistent with zero, which is the correct answer for this simulator. The run also showed two things about the simulator. Its error per gate, about 1.2\%, is about 2.6 times the value implied by IonQ's published depolarizing parameter for \texttt{forte-1}. An earlier fit with full 5-qubit circuits gave a similar factor of about 3.3. The error is also the same at both angles (a ratio of 1.16, compared with 1.73 if it were proportional to the angle), so in the simulator the two-qubit error is constant per gate. The real hardware behaves differently, as Section~\ref{sec:hardware} shows.
 
 \section{First results on IonQ Forte}
 \label{sec:hardware}
 
-I ran both experiments on \texttt{qpu.forte-1} on 17 November 2026, with debiasing turned off. The learning circuits ran in the morning and the 5-qubit demonstration in the afternoon. All job identifiers are in the code repository.
+I ran both experiments on \texttt{qpu.forte-1} on 17 November 2026, with debiasing turned off. The learning circuits ran in the morning and the 5-qubit circuit in the afternoon. All job IDs are in the code repository.
 
 \subsection{Learning the ZZ gate's error}
 
-The 20 learning circuits gave the parameters in Table~\ref{tab:forte}. Three things stand out.
+Table~\ref{tab:forte} gives the parameters from the 20 learning circuits.
 
 \begin{table}[h]
 \centering
@@ -250,21 +248,21 @@ $0.1$ & $0.0026$ & $0.0000$ & $-0.0005$ & $+0.0039$ & $+3.9\%$ & $0.20\%$\\
 $0.2$ & $0.0037$ & $-0.0002$ & $\phantom{-}0.0012$ & $-0.0008$ & $-0.4\%$ & $0.45\%$\\
 \bottomrule
 \end{tabular}
-\caption{Error parameters of the ZZ gate on IonQ Forte, learned from 20 circuits of 500 shots each. The dephasing rates are consistent with zero.}
+\caption{Error parameters of the ZZ gate on IonQ Forte, from 20 circuits of 500 shots each. The dephasing rates are consistent with zero.}
 \label{tab:forte}
 \end{table}
 
-First, the incoherent error is small and grows with the gate angle: about 0.20\% per gate at $\theta = 0.1$ and 0.45\% at $\theta = 0.2$. This is quite different from IonQ's simulator, which gave about 1.2\% per gate at both angles. Dephasing is consistent with zero, and the depolarizing term describes the incoherent error well.
+The incoherent error is small and grows with the angle, from about 0.20\% per gate at $\theta = 0.1$ to 0.45\% at $\theta = 0.2$. This is very different from IonQ's simulator, which gave about 1.2\% per gate at both angles. Dephasing is consistent with zero, and the depolarizing term describes the incoherent error well.
 
-Second, $\ZZ(0.1)$ over-rotates by about 0.0039 turns per gate, or about 4\% of the requested angle. The effect is easy to see in the raw data: the phase of $\langle X_a\rangle + i\langle Y_a\rangle$ runs about 18$^\circ$ ahead of the ideal value after 16 gates and about 85$^\circ$ ahead after 64 gates. A single-ion $z$ rotation would produce the same phase, but it would also make $\langle X_aX_b\rangle$ oscillate. After 64 gates $\langle X_aX_b\rangle = 0.856$, the same as $\langle Z_aZ_b\rangle$, so the shift is an error in the ZZ angle itself. At $\theta = 0.2$ the shift is small and negative.
+$\ZZ(0.1)$ over-rotates by about 0.0039 turns per gate, which is about 4\% of the angle. This can be seen directly in the data. The phase of $\langle X_a\rangle + i\langle Y_a\rangle$ is about 18$^\circ$ ahead of the ideal value after 16 gates and about 85$^\circ$ ahead after 64 gates. A single-ion $z$ rotation would give the same phase, but it would also make $\langle X_aX_b\rangle$ oscillate. After 64 gates I measured $\langle X_aX_b\rangle = 0.856$, the same as $\langle Z_aZ_b\rangle$, so the error is in the ZZ angle itself. At $\theta = 0.2$ the angle error is small and negative.
 
-Third, readout error was too small to see in these circuits: all 500 shots of the $k = 0$ ZZ circuit returned $00$.
+The readout error was too small to measure here. All 500 shots of the $k = 0$ ZZ circuit gave $00$.
 
-An over-rotation of 4\% is the situation in which, according to Figure~\ref{fig:coherent}, gate folding cannot amplify the error and ZNE should do poorly.
+According to Figure~\ref{fig:coherent}, a 4\% over-rotation is large enough that ZNE with folding should do poorly.
 
-\subsection{The 5-qubit demonstration}
+\subsection{The 5-qubit circuit}
 
-For the demonstration I fixed every ZZ gate at $\theta = 0.1$, the angle at which the error was learned, and used an 8-layer TFIM circuit with 32 ZZ gates. The circuit was chosen by the same rule as before (the largest predicted raw bias among ten seeds), now evaluated with the learned hardware model. Negative angles created by folding were sent as $\mathrm{GPI}(0)\,\ZZ(\theta)\,\mathrm{GPI}(0)$, since hardware support for negative angles has not been confirmed. The run used 11 jobs and 22{,}455 shots. Table~\ref{tab:demo} shows the result.
+For this test I set every ZZ gate to $\theta = 0.1$, the angle where I had measured the error, and used an 8-layer TFIM circuit with 32 ZZ gates. I chose the circuit with the same rule as in simulation, the largest predicted raw bias among ten random seeds, using the error model from the morning. Folding creates negative angles, and IonQ has not confirmed that the hardware accepts them, so I sent each one as $\mathrm{GPI}(0)\,\ZZ(\theta)\,\mathrm{GPI}(0)$. The run used 11 jobs and 22{,}455 shots. Table~\ref{tab:demo} shows the result.
 
 \begin{table}[h]
 \centering
@@ -275,55 +273,53 @@ Estimator & Energy & Bias & Predicted bias\\
 \midrule
 exact & $+2.076$ & & \\
 raw & $+1.686 \pm 0.041$ & $-0.390$ & $-0.203$\\
-raw + readout mitigation & $+1.728 \pm 0.041$ & $-0.348$ & \\
-ZNE + readout mitigation & $+1.893 \pm 0.065$ & $-0.184$ & $-0.107$\\
-corrected observable + readout mitigation & $+1.906 \pm 0.045$ & $-0.170$ & $-0.009$\\
+raw + readout correction & $+1.728 \pm 0.041$ & $-0.348$ & \\
+ZNE + readout correction & $+1.893 \pm 0.065$ & $-0.184$ & $-0.107$\\
+corrected observable + readout correction & $+1.906 \pm 0.045$ & $-0.170$ & $-0.009$\\
 \bottomrule
 \end{tabular}
-\caption{Energy of a 5-qubit TFIM circuit with 32 ZZ(0.1) gates on IonQ Forte. Predicted biases come from the error model learned the same morning.}
+\caption{Energy of a 5-qubit TFIM circuit with 32 ZZ(0.1) gates on IonQ Forte. The predicted biases use the error model learned the same morning.}
 \label{tab:demo}
 \end{table}
 
-The result has two sides. On one side, the correction did what its model says it should. It moved the energy by $+0.178$, close to the $+0.194$ the model predicted, and it halved the bias that remained after readout mitigation. It matched ZNE within the uncertainties, with an error bar about 30\% smaller. On the other side, the circuit had about twice as much error as the model predicted: the raw bias was $-0.39$ rather than $-0.20$. The remaining bias of $-0.170 \pm 0.045$ is about 3.8 standard errors from zero, so it is real. About half of the error in this circuit is not described by a model learned on one ion pair.
+The correction did what the model predicted. It changed the energy by $+0.178$, close to the predicted $+0.194$, and it halved the bias left after readout correction. Its result agrees with ZNE within the error bars, and its error bar is about 30\% smaller. However, the circuit had about twice as much error as the model predicted: the raw bias was $-0.39$ instead of $-0.20$. The remaining bias, $-0.170 \pm 0.045$, is about 3.8 standard errors from zero. So about half of the error in this circuit is not described by a model learned on one pair of ions.
 
-The predicted failure of ZNE did not appear either. ZNE removed about as much bias as the correction did. This would be expected if most of the missing error is incoherent, which folding does amplify.
+ZNE also did better than I predicted, and removed about as much bias as the correction. This would happen if most of the missing error is incoherent, since folding does increase incoherent error.
 
-\subsection{What I am working on now}
+\subsection{Current work}
 
-The main question now is where the other half of the error comes from. I am testing four explanations, roughly in order of cost.
+I am now trying to find the source of the other half of the error. I am testing four possible causes, starting with the cheapest.
 
 \begin{enumerate}[leftmargin=*]
-\item \textbf{Different errors on different ion pairs.} The learning circuits used one pair of ions, while the 5-qubit circuit uses four. I am running short versions of the learning circuits on each of the other pairs inside a 5-qubit circuit (about 10 circuits). With per-pair parameters I can recompute the correction for the demonstration data I already have, without running it again. Because this would be a second analysis made after seeing the data, I will present it separately from the result above.
-\item \textbf{Crosstalk onto neighbouring ions.} If a ZZ gate disturbs the ions next to it, that error is outside the model. The same 5-qubit learning circuits can detect it by measuring the spectator ions.
-\item \textbf{Single-qubit gate error.} The correction uses IonQ's published single-qubit error rate. The 5-qubit circuit has many single-qubit gates, so a higher real rate would add bias that the model does not expect. A simple single-qubit repetition experiment can measure this.
-\item \textbf{Drift.} The learning circuits and the demonstration ran several hours apart. Running both in the same session would show whether the parameters changed.
+\item \textbf{Different errors on different ion pairs.} The learning circuits used one pair of ions, but the 5-qubit circuit uses four pairs. I am running short versions of the learning circuits on the other pairs inside a 5-qubit circuit (about 10 circuits). With parameters for each pair, I can recompute the correction for the data I already have, without running the circuit again. Since this analysis comes after seeing the data, I will keep it separate from the result above.
+\item \textbf{Crosstalk.} If a ZZ gate disturbs the neighbouring ions, that error is not in the model. The same 5-qubit learning circuits can check for this by measuring the other ions.
+\item \textbf{Single-qubit gate error.} The correction uses IonQ's published single-qubit error rate. The 5-qubit circuit has many single-qubit gates, so if the real rate is higher, it adds bias that the model does not include. A simple single-qubit experiment can measure this.
+\item \textbf{Drift.} The learning circuits and the 5-qubit circuit ran several hours apart. Running both in the same session will show whether the parameters changed.
 \end{enumerate}
 
-Once the error model accounts for the full circuit, I plan to repeat the demonstration on several random circuits and two Hamiltonians, as in the simulations, and to compare the learned model with an independent twirled estimate of the Pauli noise~\cite{flammia2020,erhard2019}.
+Once the model explains the error of the full circuit, I plan to repeat the test on several random circuits and two Hamiltonians, as in the simulations, and to compare the learned model with an independent twirled estimate of the Pauli noise~\cite{flammia2020,erhard2019}.
 
-\section{Limitations and open questions}
+\section{Limitations}
 \label{sec:limits}
 
-Several limitations should be stated plainly.
-
 \begin{itemize}[leftmargin=*]
-\item \textbf{First order only.} The correction neglects terms of second order in the error. It is accurate while the total error of the circuit is modest; the simulations place the useful range at a few tens of two-qubit gates for gate errors near 1\%.
-\item \textbf{Model assumptions.} The error model assumes that the dominant errors commute with the gate, act only on the two target ions, are Markovian, and are stable over the duration of an experiment. Crosstalk to spectator ions, residual entanglement with the ions' motion, and calibration drift would all violate these assumptions. The first hardware demonstration suggests that at least one of these assumptions fails in a 5-qubit circuit, since the model accounted for only about half of the measured error.
-\item \textbf{Scaling.} In the 5-qubit demonstration $\Heff$ has up to $4^5 - 1$ Pauli terms before truncation. For larger systems the correction terms must be computed only within each gate's light cone and truncated aggressively, and the number of measurement bases must stay small. How the bases scale with system size is an open question.
-\item \textbf{Comparison with TEM.} TEM~\cite{filippov2023} applies the full inverse noise map rather than its first-order part, so it should be more accurate at large depth, at the price of tensor-network contraction and a learned Pauli model. A direct comparison on the same circuits has not yet been made.
+\item \textbf{First order.} The correction ignores second-order terms in the error. It works while the total error of the circuit is moderate. In simulation, the useful range is a few tens of two-qubit gates for gate errors near 1\%.
+\item \textbf{Model assumptions.} The model assumes that the main errors commute with the gate, act only on the two target ions, are Markovian, and stay constant during an experiment. Crosstalk, leftover entanglement with the motion of the ions, and calibration drift would all break these assumptions. The first hardware test suggests that at least one of them fails in a 5-qubit circuit, since the model explained only about half of the error.
+\item \textbf{Scaling.} For 5 qubits, $\Heff$ has up to $4^5 - 1$ Pauli terms before truncation. For larger systems, the correction terms would have to be computed only inside each gate's light cone and truncated strongly, and the number of measurement bases would have to stay small. I do not yet know how the number of bases grows with system size.
+\item \textbf{Comparison with TEM.} TEM~\cite{filippov2023} applies the full inverse noise map instead of its first-order part, so it should be more accurate for deep circuits, but it needs a tensor-network calculation and a learned Pauli model. I have not yet compared the two methods on the same circuits.
 \end{itemize}
 
 \section{Conclusion}
 
-The native entangling gate of a trapped-ion processor has an error that is unusually structured: its main components commute with the gate. This report has shown how that structure turns error mitigation into a short sequence of steps. A 20-circuit experiment measures four parameters per gate angle, including the coherent error that twirling-based methods cannot see, and a closed-form operator $\Heff$ then removes the resulting bias from a measured energy without changing the circuit. In simulation the correction matches zero-noise extrapolation in shallow circuits, outperforms it in deeper circuits, and continues to work when the gate is miscalibrated, a case in which gate folding fails. On IonQ Forte, the learning circuits found a coherent over-rotation of about 4\% in $\ZZ(0.1)$, and the correction removed about half of the bias of a 32-gate, 5-qubit circuit, as much as ZNE did. Finding the source of the remaining error is the next step, and I expect it to teach as much about the hardware as about the method.
+The main errors of the trapped-ion ZZ gate commute with the gate, and this makes error mitigation simple. A 20-circuit experiment measures four parameters per gate angle, including the coherent error that twirling-based methods cannot see. The operator $\Heff$ then removes the resulting bias from a measured energy without changing the circuit. In simulation the correction matches ZNE in shallow circuits, does better in deeper circuits, and keeps working when the gate over-rotates. On IonQ Forte, I found a 4\% over-rotation in $\ZZ(0.1)$, and the correction removed about half of the bias of a 32-gate, 5-qubit circuit, the same as ZNE. My next step is to find where the rest of the error comes from.
 
 \section*{Acknowledgments}
 
-I thank IonQ for research credits on its trapped-ion systems provided through the IonQ research credits program, and Dr.\ Vadim Karpusenko of IonQ for his help with the allocation and for his feedback on an earlier report on this work.
+I thank IonQ for research credits through the IonQ research credits program, and Dr.\ Vadim Karpusenko of IonQ for his help with the credits and for his comments on an earlier version of this work.
 
 \section*{Code and data availability}
 
-All code, the IonQ simulator job identifiers, the learned parameters and the scripts that produce every table and figure in this report are available at \url{https://github.com/shreyasavadatti/ionq-zz-noise-correction}.
+The code, the job IDs, the learned parameters and the scripts for every table and figure are at \url{https://github.com/shreyasavadatti/ionq-zz-noise-correction}.
 
 \begin{thebibliography}{99}
 \small

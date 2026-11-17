@@ -12,14 +12,14 @@ methods.
 
 `verify_A.py`, `verify_CD.py`, `verify_E.py`, `verify_drift.py`, `seed_check.py`,
 `scale_check.py`, `depth_check.py`, `trunc_energy.py`, `calib_sensitivity.py` and
-`final_check.py` validate the first-order observable correction for the Mølmer-Sørensen gate
+`final_check.py` test the first-order observable correction for the Mølmer-Sørensen gate
 across seeds, Hamiltonians, system sizes, circuit depths and calibration errors.
 
 `fastsim.py`, `fullphys.py`, `mixed_noise.py` and `forte_calibrated.py` are the density-matrix
 simulators and noise models used in those studies.
 
 `vd_control.py`, `vd_diagnose.py` and `verify_mitigation.py` compare the method with virtual
-distillation and related techniques. They include the checks that led to the retraction of an
+distillation and related techniques. They include the checks that led me to withdraw an
 earlier claim about virtual distillation under dephasing.
 
 `channel.py` fits the documented depolarizing model to an earlier 5-qubit run on IonQ's

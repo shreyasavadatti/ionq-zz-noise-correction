@@ -12,8 +12,8 @@ is known.
 
 In a physically motivated model of the trapped-ion ZZ gate, the main sources of error commute
 with the gate. These are dephasing of each ion, dephasing of the ion pair, a miscalibrated
-rotation angle and a small depolarizing component. Two consequences follow from this
-structure.
+rotation angle and a small depolarizing component. This has two useful
+consequences.
 
 First, the error model is small enough to be learned without twirling. It has four parameters
 per gate angle, and three short families of two-qubit circuits, each applying the gate k
@@ -47,7 +47,7 @@ I then ran an 8-layer, 5-qubit TFIM circuit with 32 ZZ(0.1) gates:
 | corrected observable + readout mitigation | −0.170 ± 0.045 |
 
 The correction moved the energy by almost exactly the amount its model predicted and halved
-the bias, which matches ZNE with a smaller error bar. However, the circuit had about twice as
+the bias, the same as ZNE but with a smaller error bar. However, the circuit had about twice as
 much error as the model predicted, so about half of the error is not described by a model
 learned on one ion pair. The details are in
 [results/forte1_demo_2026-11-17.md](results/forte1_demo_2026-11-17.md).
@@ -59,29 +59,29 @@ are different errors on the other ion pairs, crosstalk onto neighbouring ions, s
 gate error above the published value, and drift between the morning and afternoon runs. The
 first step is to run short learning circuits on every ion pair inside a 5-qubit circuit, and
 then to recompute the correction for the demonstration data I already have. Section 7.3 of the
-write-up describes the plan.
+write-up has the details.
 
 ### In simulation
 
 The learning procedure recovers the error parameters without bias. Across 40 simulated
 repetitions of the 20-circuit learning experiment, every parameter is recovered to within
 roughly 15 to 30% of its value, and a coherent over-rotation of 1% is resolved at about five
-standard deviations. These results are recorded in
+standard deviations. See
 [results/learner_check.txt](results/learner_check.txt).
 
-In shallow circuits the correction performs comparably to zero-noise extrapolation, and in
-deeper circuits it performs better. On 5-qubit circuits with learned error parameters, the
+In shallow circuits the correction does about as well as zero-noise extrapolation, and in
+deeper circuits it does better. On 5-qubit circuits with learned error parameters, the
 corrected observable has 6 to 15 times less bias than the raw measurement. At 40 ZZ gates its
-median bias is between 1.7 and 4 times smaller than that of zero-noise extrapolation, and this
-holds on every circuit tested.
+median bias is between 1.7 and 4 times smaller than that of zero-noise extrapolation, on every
+circuit I tested.
 
-The correction also continues to work when the gate is miscalibrated. Gate folding cannot
+The correction also keeps working when the gate over-rotates. Gate folding cannot
 amplify a coherent over-rotation, so zero-noise extrapolation degrades as the over-rotation
-grows and eventually performs worse than applying no mitigation at all. The correction avoids
-this problem because it inverts the learned shift directly.
+grows and finally does worse than no mitigation at all. The correction does not have this
+problem because it removes the learned angle error directly.
 
 Before using hardware, I ran the learning experiment through IonQ's cloud simulator with the
-`forte-1` noise model. The learner correctly found a purely depolarizing error of about 1.2%
+`forte-1` noise model. The fit correctly found a purely depolarizing error of about 1.2%
 per gate that did not change with the gate angle. Real Forte turned out to be quite
 different. The details are in
 [results/ionq_simulator_zzchar.md](results/ionq_simulator_zzchar.md).
